@@ -25,9 +25,10 @@ random_walks = 100000
 r = 0.05 # risk-free rate for Black-Scholes
 K = 100 # strike price for Black-Scholes
 n = 5 # number of times the portfolio is hedged
+c = 0.005 # transaction cost
 
 def hedge_portfolio(n, random_walks=100000, sigma=0.2, mu=0.05/252, 
-                    r=0.05, K=100, init_price=100, time_horizon=252, delta_t=1):
+                    r=0.05, K=100, init_price=100, time_horizon=252, delta_t=1, c=0.005):
     daily_sigma = sigma / np.sqrt(252)
 
     # Generating random price paths using Geometric Brownian Motion and calculating call option prices, deltas using BSM
@@ -51,7 +52,6 @@ def hedge_portfolio(n, random_walks=100000, sigma=0.2, mu=0.05/252,
                 - (delta_0 * init_price - call_price_0) * np.exp(r * time_horizon / 252) 
                 - np.maximum(price_walks.T[-1,:] - K, 0))
     else:
-        day_spacing = time_horizon // n # rebalancing after day_spacing amount
         poi = np.linspace(0, time_horizon-1, n+1, dtype=int)[1:-1]
         poi_with_start = np.concatenate([[0], poi])
         delta_diffs = np.diff(deltas[:, poi_with_start], axis=1)
@@ -62,9 +62,16 @@ def hedge_portfolio(n, random_walks=100000, sigma=0.2, mu=0.05/252,
                 - (delta_0 * init_price - call_price_0) * np.exp(r * time_horizon / 252)
                 - np.sum(delta_diffs * nth_prices * time_value, axis=1)
                 - np.maximum(price_walks.T[-1,:] - K, 0))
+        
+        transaction_cost = (c * delta_0 * init_price
+                  + c * np.sum(np.abs(delta_diffs) * nth_prices, axis=1)
+                  + c * deltas[:, poi[-1]] * price_walks[:, -1])
+        
+        pi_t_n -= transaction_cost
+
     return pi_t_n
 
-n_values = [1, 2, 4, 5, 10, 21, 63, 126, 252]
+n_values = list(range(29, 37)) # Number of times the portfolio is hedged (n) from 21 to 62 with step size of 4
 results = []
 
 for n in n_values:
@@ -79,20 +86,48 @@ for n in n_values:
 print(results)
 
 n_values = np.array([result['n'] for result in results])
-stds = np.array([result['std'] for result in results])
+stds = np.array([result['std'] for result in results]) # Standard deviation of portfolio values for each n
+means = np.array([result['mean'] for result in results]) # Mean of portfolio values for each n
+exp_squared_hedge_error = stds**2 + means**2 # Expected squared hedge error for each n
 
-plt.figure(figsize=(8, 5))
-plt.loglog(n_values, stds, marker='o')
-plt.xticks(n_values, labels=[str(x) for x in n_values])
-plt.yticks(stds, labels=[f'{y:.4f}' for y in np.log(stds)])
-plt.xlabel('Number of hedge rebalancing times (N)')
-plt.ylabel('log(Standard deviation of portfolio value)')
-plt.title('Std vs N on a log-log scale')
-plt.grid(True, which='both', ls='--', alpha=0.5)
+# # Plotting log log of n* against c values
+# c_values = [0.005, 0.01, 0.02, 0.05] # Transaction costs
+# n_star_values = [33, 15, 6, 1] # Obtained through grpahical analysis of the Expected Squared Hedge Error vs Number of Hedges (n)
+# plt.figure(figsize=(10, 6))
+# plt.loglog(c_values, n_star_values, marker='o', linestyle='-', color='blue')
+# plt.title('Log-Log Plot of Optimal Number of Hedges (n*) vs Transaction Cost (c)')
+# plt.xlabel('Transaction Cost (c)')
+# plt.ylabel('Optimal Number of Hedges (n*)')
+# plt.grid()
+# plt.show()
+
+# # Finding the slope of the log-log plot to determine the convergence rate
+# slope, intercept = np.polyfit(np.log(c_values), np.log(n_star_values), 1)
+# print(f"Convergence rate slope: {slope:.4f}")
+
+# Plotting expected squared hedge error vs n
+plt.figure(figsize=(10, 6))
+plt.plot(n_values, exp_squared_hedge_error, marker='o', linestyle='-', color='blue')
+plt.title('Expected Squared Hedge Error vs Number of Hedges (n), c=0.005')
+plt.xlabel('Number of Hedges (n)')
+plt.ylabel('Expected Squared Hedge Error')
+# adding point labels
+for i, txt in enumerate(exp_squared_hedge_error):
+    plt.annotate(f'{txt:.2f}', (n_values[i], exp_squared_hedge_error[i]), textcoords="offset points", xytext=(0,10), ha='center')
+plt.grid()
 plt.show()
 
-slope, intercept = np.polyfit(np.log(n_values), np.log(stds), 1)
-print(f"Convergence rate slope: {slope:.4f}")
+# # Plotting log-log plot of standard deviation vs n
+# plt.figure(figsize=(10, 6))
+# plt.loglog(n_values, stds, marker='o', linestyle='-', color='blue')
+# plt.title('Log-Log Plot of Standard Deviation vs Number of Hedges (n)')
+# plt.xlabel('Number of Hedges (n)')
+# plt.ylabel('Standard Deviation of Portfolio Values')
+# plt.grid()
+# plt.show()
+
+# slope, intercept = np.polyfit(np.log(n_values), np.log(stds), 1)
+# print(f"Convergence rate slope: {slope:.4f}")
 
 ## n=1: Single hedge at the start of the time horizon
 # # Initialising our portfolio with Δ shares hedged with a covered call option

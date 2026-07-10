@@ -1,0 +1,125 @@
+import numpy as np
+import matplotlib.pyplot as plt
+from scipy.stats import norm
+from main import hedge_portfolio
+
+# Initial parameters
+time_horizon = 252
+delta_t = 1
+mu = 0.05 / 252 # 5% annualised return
+sigma = 0.2 # 20% annualised volatility
+daily_sigma = sigma / np.sqrt(252) # daily volatility
+init_price = 100
+random_walks = 100000
+r = 0.05 # risk-free rate for Black-Scholes
+K = 100 # strike price of call option for Black-Scholes
+c = 0.001 # transaction cost
+
+volatilities = [0.1, 0.2, 0.3, 0.4, 0.6, 0.8]
+moneyness_levels = [0.5, 0.75, 1.0, 1.25, 1.5] # moneyness levels for the call option (S/k)
+interest_rates = [0.01, 0.05, 0.1, 0.2]
+n_values = [1, 2, 4, 5, 10, 21, 63, 126, 252] # Number of times the portfolio is hedged
+results = []
+
+# Looping through different volatilities and number of hedges to analyze the convergence rate of the expected squared hedge error and optimal number of hedges (n*)
+for sigma in volatilities:
+    sigma_results = []
+    for n in n_values:
+        pi_t_n = hedge_portfolio(sigma=sigma, n=n)
+        sigma_results.append({
+            'n': n,
+            'std': np.std(pi_t_n),
+            'mean': np.mean(pi_t_n),
+            'p5': np.percentile(pi_t_n, 5)
+        })
+
+    stds = np.array([result['std'] for result in sigma_results]) # Standard deviation of portfolio values for each n
+    means = np.array([result['mean'] for result in sigma_results]) # Mean of portfolio values for each n
+    exp_squared_hedge_error = stds**2 + means**2 # Expected squared hedge error for each n
+
+    slope, intercept = np.polyfit(np.log(n_values), np.log(stds), 1)
+    results.append({"sigma": sigma, "slope": slope})
+    print(f"Sigma: {sigma}, Convergence rate slope: {slope:.4f}")
+    print()
+
+    # Plotting expected squared hedge error vs n
+    plt.figure(figsize=(10, 6))
+    plt.plot(n_values, exp_squared_hedge_error, marker='o', linestyle='-', color='blue')
+    plt.title(f'Expected Squared Hedge Error vs Number of Hedges (n), vol={sigma}')
+    plt.xlabel('Number of Hedges (n)')
+    plt.ylabel('Expected Squared Hedge Error')
+    # adding point labels
+    for i, txt in enumerate(exp_squared_hedge_error):
+        plt.annotate(f'{txt:.2f}', (n_values[i], exp_squared_hedge_error[i]), textcoords="offset points", xytext=(0,10), ha='center')
+    plt.grid()
+    plt.show()
+
+# Looping through different moneyness levels and number of hedges to analyze the convergence rate of the expected squared hedge error and optimal number of hedges (n*)
+for moneyness in moneyness_levels:
+    moneyness_results = []
+    for n in n_values:
+        pi_t_n = hedge_portfolio(sigma=sigma, n=n)
+        moneyness_results.append({
+            'n': n,
+            'std': np.std(pi_t_n),
+            'mean': np.mean(pi_t_n),
+            'p5': np.percentile(pi_t_n, 5)
+        })
+
+    stds = np.array([result['std'] for result in moneyness_results]) # Standard deviation of portfolio values for each n
+    means = np.array([result['mean'] for result in moneyness_results]) # Mean of portfolio values for each n
+    exp_squared_hedge_error = stds**2 + means**2 # Expected squared hedge error for each n
+
+    slope, intercept = np.polyfit(np.log(n_values), np.log(stds), 1)
+    results.append({"moneyness": moneyness, "slope": slope})
+    print(f"Moneyness: {moneyness}, Convergence rate slope: {slope:.4f}")
+    print()
+
+    # Plotting expected squared hedge error vs n
+    plt.figure(figsize=(10, 6))
+    plt.plot(n_values, exp_squared_hedge_error, marker='o', linestyle='-', color='blue')
+    plt.title(f'Expected Squared Hedge Error vs Number of Hedges (n), moneyness={moneyness}')
+    plt.xlabel('Number of Hedges (n)')
+    plt.ylabel('Expected Squared Hedge Error')
+    # adding point labels
+    for i, txt in enumerate(exp_squared_hedge_error):
+        plt.annotate(f'{txt:.2f}', (n_values[i], exp_squared_hedge_error[i]), textcoords="offset points", xytext=(0,10), ha='center')
+    plt.grid()
+    plt.show()
+
+
+for ir in interest_rates:
+    ir_results = []
+    for n in n_values:
+        pi_t_n = hedge_portfolio(sigma=sigma, n=n)
+        ir_results.append({
+            'n': n,
+            'std': np.std(pi_t_n),
+            'mean': np.mean(pi_t_n),
+            'p5': np.percentile(pi_t_n, 5)
+        })
+
+    stds = np.array([result['std'] for result in ir_results]) # Standard deviation of portfolio values for each n
+    means = np.array([result['mean'] for result in ir_results]) # Mean of portfolio values for each n
+    exp_squared_hedge_error = stds**2 + means**2 # Expected squared hedge error for each n
+
+    slope, intercept = np.polyfit(np.log(n_values), np.log(stds), 1)
+    results.append({"interest_rate": ir, "slope": slope})
+    print(f"Interest Rate: {ir}, Convergence rate slope: {slope:.4f}")
+    print()
+
+    # Plotting expected squared hedge error vs n
+    plt.figure(figsize=(10, 6))
+    plt.plot(n_values, exp_squared_hedge_error, marker='o', linestyle='-', color='blue')
+    plt.title(f'Expected Squared Hedge Error vs Number of Hedges (n), interest_rate={ir}')
+    plt.xlabel('Number of Hedges (n)')
+    plt.ylabel('Expected Squared Hedge Error')
+    # adding point labels
+    for i, txt in enumerate(exp_squared_hedge_error):
+        plt.annotate(f'{txt:.2f}', (n_values[i], exp_squared_hedge_error[i]), textcoords="offset points", xytext=(0,10), ha='center')
+    plt.grid()
+    plt.show()
+
+print("Summary of convergence rates:")
+for result in results:
+    print(f"{list(result.keys())[0]}: {result['slope']:.4f}")

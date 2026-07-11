@@ -1,7 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.stats import norm
-from main import hedge_portfolio
+from main import hedge_portfolio_calendar
 
 # Initial parameters
 time_horizon = 252
@@ -25,7 +25,7 @@ results = []
 for sigma in volatilities:
     sigma_results = []
     for n in n_values:
-        pi_t_n = hedge_portfolio(sigma=sigma, n=n)
+        pi_t_n = hedge_portfolio_calendar(sigma=sigma, n=n)
         sigma_results.append({
             'n': n,
             'std': np.std(pi_t_n),
@@ -58,7 +58,7 @@ for sigma in volatilities:
 for moneyness in moneyness_levels:
     moneyness_results = []
     for n in n_values:
-        pi_t_n = hedge_portfolio(sigma=sigma, n=n)
+        pi_t_n = hedge_portfolio_calendar(sigma=sigma, n=n)
         moneyness_results.append({
             'n': n,
             'std': np.std(pi_t_n),
@@ -91,7 +91,7 @@ for moneyness in moneyness_levels:
 for ir in interest_rates:
     ir_results = []
     for n in n_values:
-        pi_t_n = hedge_portfolio(sigma=sigma, n=n)
+        pi_t_n = hedge_portfolio_calendar(sigma=sigma, n=n)
         ir_results.append({
             'n': n,
             'std': np.std(pi_t_n),

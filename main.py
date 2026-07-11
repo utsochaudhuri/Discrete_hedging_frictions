@@ -14,7 +14,8 @@ def black_scholes_call(S, K, T, r, sigma):
 def call_option_payoff(S, K):
     return np.maximum(S - K, 0)
 
-def hedge_portfolio(n, random_walks=100000, sigma=0.2, mu=0.05/252, 
+# Hedging portfolio function with calendar rebalancing
+def hedge_portfolio_calendar(n, random_walks=100000, sigma=0.2, mu=0.05/252, 
                     r=0.05, K=100, init_price=100, time_horizon=252, delta_t=1, c=0.001):
     daily_sigma = sigma / np.sqrt(252)
 
@@ -38,6 +39,8 @@ def hedge_portfolio(n, random_walks=100000, sigma=0.2, mu=0.05/252,
         pi_t_n = (delta_0 * price_walks.T[-1,:] 
                 - (delta_0 * init_price - call_price_0) * np.exp(r * time_horizon / 252) 
                 - np.maximum(price_walks.T[-1,:] - K, 0))
+        transaction_cost = (c * delta_0 * init_price) + (c * deltas[:, -1] * price_walks[:, -1])
+        pi_t_n -= transaction_cost
     else:
         poi = np.linspace(0, time_horizon-1, n+1, dtype=int)[1:-1]
         poi_with_start = np.concatenate([[0], poi])
@@ -58,6 +61,59 @@ def hedge_portfolio(n, random_walks=100000, sigma=0.2, mu=0.05/252,
 
     return pi_t_n
 
+# Hedging portfolio function with delta rebalancing
+def hedge_portfolio_delta(n=-1, random_walks=100000, sigma=0.2, mu=0.05/252, 
+                    r=0.05, K=100, init_price=100, time_horizon=252, delta_t=1, c=0.001, epsilon=0.05):
+    daily_sigma = sigma / np.sqrt(252)
+
+    # Generating random price paths using Geometric Brownian Motion and calculating call option prices, deltas using BSM
+    price_walks = np.zeros((random_walks, time_horizon))
+    price_walks[:, 0] = init_price
+    call_prices = np.zeros((random_walks, time_horizon))
+    deltas = np.zeros((random_walks, time_horizon))
+    call_prices[:, 0],deltas[:, 0] = black_scholes_call(init_price, K, time_horizon / 252, r, sigma)
+
+    # n=x: Hedging x number of times (with equal calendar rebalancing)
+    if n == 1:
+        for i in range(1, time_horizon):
+            price_walks[:, i] = price_walks[:, i-1] * np.exp((mu - 0.5 * daily_sigma**2) * delta_t + daily_sigma * np.sqrt(delta_t) * np.random.normal(size=random_walks))
+            call_prices[:, i], deltas[:, i] = black_scholes_call(price_walks[:, i], K, (time_horizon - i) / 252, r, sigma)
+        pi_t_n = np.zeros(random_walks)
+        delta_0 = deltas[0, 0] # Initial delta
+        call_price_0 = call_prices[0, 0] # Initial call option price
+
+        # Calculating the portfolio value at time horizon with single hedge (n=1) at start of the time horizon
+        pi_t_n = (delta_0 * price_walks.T[-1,:] 
+                - (delta_0 * init_price - call_price_0) * np.exp(r * time_horizon / 252) 
+                - np.maximum(price_walks.T[-1,:] - K, 0))
+        transaction_cost = (c * delta_0 * init_price) + (c * deltas[:, -1] * price_walks[:, -1])
+        pi_t_n -= transaction_cost
+    else:
+        delta_held = deltas[:, 0].copy()  # Initial delta held
+        sum_value_changes = np.zeros((random_walks, time_horizon-1))
+        cum_transaction_cost = np.zeros(random_walks)
+        for i in range(1, time_horizon):
+            price_walks[:, i] = price_walks[:, i-1] * np.exp((mu - 0.5 * daily_sigma**2) * delta_t + daily_sigma * np.sqrt(delta_t) * np.random.normal(size=random_walks))
+            call_prices[:, i], deltas[:, i] = black_scholes_call(price_walks[:, i], K, (time_horizon - i) / 252, r, sigma)
+            delta_current = deltas[:, i]
+            rebalance_mask = np.abs(delta_current - delta_held) > epsilon  # Rebalance if delta changes by more than 0.05
+            sum_value_changes[:, i-1][rebalance_mask] = (delta_current - delta_held)[rebalance_mask] * price_walks[:, i][rebalance_mask]  * np.exp(r * (time_horizon - i) / 252)  # Value changes due to delta adjustments
+            cum_transaction_cost[rebalance_mask] += c * np.abs(delta_current - delta_held)[rebalance_mask] * price_walks[:, i][rebalance_mask]  # Transaction costs for rebalancing
+            delta_held[rebalance_mask] = delta_current[rebalance_mask]  # Update held delta for rebalanced paths
+        pi_t_n = np.zeros(random_walks)
+        delta_0 = deltas[0, 0] # Initial delta
+        call_price_0 = call_prices[0, 0] # Initial call option price
+
+        # Calculating the portfolio value at time horizon with multiple hedges (n>1)
+        pi_t_n = (delta_held * price_walks.T[-1,:] 
+                - (delta_0 * init_price - call_price_0) * np.exp(r * time_horizon / 252) 
+                - np.sum(sum_value_changes, axis=1)
+                - np.maximum(price_walks.T[-1,:] - K, 0))
+        transaction_cost = cum_transaction_cost + (c*delta_0*init_price) + (c*delta_held*price_walks[:, -1])
+        pi_t_n -= transaction_cost
+
+    return pi_t_n
+
 if __name__ == "__main__":
     # Initial parameters
     time_horizon = 252
@@ -70,12 +126,11 @@ if __name__ == "__main__":
     r = 0.05 # risk-free rate for Black-Scholes
     K = 100 # strike price of call option for Black-Scholes
     c = 0.001 # transaction cost
-    # n_values = [1, 2, 4, 5, 10, 21, 63, 126, 252] # Number of times the portfolio is hedged
-    n_values = list(range(80, 91)) # Number of times the portfolio is hedged
+    n_values = [1, 2, 4, 5, 10, 21, 63, 126, 252] # Number of times the portfolio is hedged
     results = []
 
     for n in n_values:
-        pi_t_n = hedge_portfolio(sigma=sigma, n=n)
+        pi_t_n = hedge_portfolio_calendar(sigma=sigma, n=n)
         results.append({
             'n': n,
             'std': np.std(pi_t_n),

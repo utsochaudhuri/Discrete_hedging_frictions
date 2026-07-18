@@ -12,14 +12,21 @@ init_price = 100
 time_horizon = 252
 delta_t = 1
 
-cost_levels = [0.005, 0.01]
 n_values = [1, 2, 4, 5, 10, 21, 63, 126, 252]
-epsilons = np.arange(0.04, 0.06, 0.002)
 
-for c in cost_levels:
+# Separate epsilon ranges per cost level — adjust these to narrow down epsilon*
+cost_configs = [
+    {'c': 0.001, 'epsilons': np.arange(0.01, 0.04, 0.002)},
+    {'c': 0.005, 'epsilons': np.arange(0.09, 0.11, 0.002)},
+    {'c': 0.01,  'epsilons': np.arange(0.13, 0.15, 0.002)},
+]
+
+for config in cost_configs:
+    c = config['c']
+    epsilons = config['epsilons']
     print(f"\n--- c = {c} ---")
 
-    # Task 1: delta-band sweep across epsilon values
+    # Task 1: delta-band sweep
     delta_results = []
     for epsilon in epsilons:
         pi_t = hedge_portfolio_delta(epsilon=epsilon, c=c, random_walks=random_walks,
@@ -34,7 +41,7 @@ for c in cost_levels:
     best_delta = min(delta_results, key=lambda x: x['eshe'])
     print(f"  Best delta-band: epsilon*={best_delta['epsilon']:.3f}, E[Pi_T^2]={best_delta['eshe']:.4f}")
 
-    # Task 2: fixed-interval sweep across n values
+    # Task 2: fixed-interval sweep
     calendar_results = []
     for n in n_values:
         pi_t = hedge_portfolio_calendar(n=n, c=c, random_walks=random_walks,
@@ -56,7 +63,6 @@ for c in cost_levels:
     fig, axes = plt.subplots(1, 2, figsize=(14, 6))
     fig.suptitle(f'Fixed-Interval vs Delta-Band Rebalancing, c={c}', fontsize=14)
 
-    # Delta-band plot
     axes[0].plot(epsilons, delta_eshes, marker='o', color='blue', label='Delta-band')
     axes[0].axhline(y=best_calendar['eshe'], color='red', linestyle='--',
                     label=f'Best fixed-interval (n*={best_calendar["n"]}): {best_calendar["eshe"]:.4f}')
@@ -69,7 +75,6 @@ for c in cost_levels:
         axes[0].annotate(f'{txt:.3f}', (epsilons[i], delta_eshes[i]),
                          textcoords="offset points", xytext=(0, 8), ha='center', fontsize=8)
 
-    # Fixed-interval plot
     axes[1].plot(n_values, calendar_eshes, marker='o', color='red', label='Fixed-interval')
     axes[1].axhline(y=best_delta['eshe'], color='blue', linestyle='--',
                     label=f'Best delta-band (eps*={best_delta["epsilon"]:.3f}): {best_delta["eshe"]:.4f}')

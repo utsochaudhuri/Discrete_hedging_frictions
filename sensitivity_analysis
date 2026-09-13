@@ -1,7 +1,9 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.stats import norm
-from main import hedge_portfolio_calendar
+from stochastic_vol import heston_hedge_portfolio_calendar, heston_hedge_portfolio_delta
+from main import hedge_portfolio_delta, hedge_portfolio_calendar
+import pickle
 
 # Initial parameters
 time_horizon = 252
@@ -123,3 +125,57 @@ for ir in interest_rates:
 print("Summary of convergence rates:")
 for result in results:
     print(f"{list(result.keys())[0]}: {result['slope']:.4f}")
+
+## Anlysis of convergence rates with optimal number of hedges (n*), epsilon benchmark (e*) under GBM and Heston model
+# Load precomputed vol surface
+with open('vol_surface_K100_r5pct_v00.04_kappa2.0_theta0.04_xi0.3_rho0.7.pkl', 'rb') as f:
+    surface_data = pickle.load(f)
+vol_surface = surface_data['interpolator']
+ 
+c_values = [0.005, 0.01, 0.02, 0.05]
+n_values = [1, 2, 4, 5, 10, 21, 63, 126, 252]
+epsilon_values = np.arange(0.01, 0.25, 0.01)  # coarse sweep first, then narrow down
+ 
+# n* vs c under GBM calendar model
+for c in c_values:
+    results = []
+    for n in n_values:
+        pi_t_n = hedge_portfolio_calendar(n=n, c=c)
+        std = np.std(pi_t_n)
+        mean = np.mean(pi_t_n)
+        results.append({'n': n, 'eshe': std**2 + mean**2})
+    best = min(results, key=lambda x: x['eshe'])
+    print(f"GBM calendar c={c}: n*={best['n']}, E[Pi^2]={best['eshe']:.4f}")
+ 
+# n* vs c under Heston calendar model
+for c in c_values:
+    results = []
+    for n in n_values:
+        pi_t_n = heston_hedge_portfolio_calendar(n=n, c=c, vol_surface=vol_surface)
+        std = np.std(pi_t_n)
+        mean = np.mean(pi_t_n)
+        results.append({'n': n, 'eshe': std**2 + mean**2})
+    best = min(results, key=lambda x: x['eshe'])
+    print(f"Heston calendar c={c}: n*={best['n']}, E[Pi^2]={best['eshe']:.4f}")
+ 
+# eps* vs c under GBM delta-band model
+for c in c_values:
+    results = []
+    for epsilon in epsilon_values:
+        pi_t_n = hedge_portfolio_delta(epsilon=epsilon, c=c)
+        std = np.std(pi_t_n)
+        mean = np.mean(pi_t_n)
+        results.append({'epsilon': epsilon, 'eshe': std**2 + mean**2})
+    best = min(results, key=lambda x: x['eshe'])
+    print(f"GBM delta-band c={c}: eps*={best['epsilon']:.3f}, E[Pi^2]={best['eshe']:.4f}")
+ 
+# eps* vs c under Heston delta-band model
+for c in c_values:
+    results = []
+    for epsilon in epsilon_values:
+        pi_t_n = heston_hedge_portfolio_delta(epsilon=epsilon, c=c, vol_surface=vol_surface)
+        std = np.std(pi_t_n)
+        mean = np.mean(pi_t_n)
+        results.append({'epsilon': epsilon, 'eshe': std**2 + mean**2})
+    best = min(results, key=lambda x: x['eshe'])
+    print(f"Heston delta-band c={c}: eps*={best['epsilon']:.3f}, E[Pi^2]={best['eshe']:.4f}")

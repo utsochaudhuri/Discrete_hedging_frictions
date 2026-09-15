@@ -39,7 +39,7 @@ def hedge_portfolio_calendar(n, random_walks=100000, sigma=0.2, mu=0.05/252,
         pi_t_n = (delta_0 * price_walks.T[-1,:] 
                 - (delta_0 * init_price - call_price_0) * np.exp(r * time_horizon / 252) 
                 - np.maximum(price_walks.T[-1,:] - K, 0))
-        transaction_cost = (c * delta_0 * init_price) + (c * deltas[:, -1] * price_walks[:, -1])
+        transaction_cost = (c * delta_0 * init_price) + (c * delta_0 * price_walks[:, -1])
         pi_t_n -= transaction_cost
     else:
         poi = np.linspace(0, time_horizon-1, n+1, dtype=int)[1:-1]

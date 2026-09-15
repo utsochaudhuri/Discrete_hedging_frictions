@@ -117,7 +117,7 @@ def heston_hedge_portfolio_calendar(n, vol_surface, random_walks=100000,
 
         # Transaction costs: initial purchase + final sale
         transaction_cost = (c * delta_0 * init_price
-                            + c * deltas[:, -1] * price_walks[:, -1])
+                            + c * delta_0 * price_walks[:, -1])
         pi_t_n -= transaction_cost
 
     else:

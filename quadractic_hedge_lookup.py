@@ -1,6 +1,7 @@
 import numpy as np
 from scipy.stats import norm, linregress
 import pickle
+from scipy.interpolate import interp1d
 
 # Call option payoff function
 def call_option_payoff(S, K):
@@ -59,7 +60,6 @@ def quadratic_hedge_lookup(n, random_walks=500000, sigma=0.2, mu=0.05/252,
                 xi_vals.append(xi_val)
 
             # smooth interpolator so stage 2 can query any price
-            from scipy.interpolate import interp1d
             inner[i] = interp1d(bin_midpoints, xi_vals, kind='linear', fill_value='extrapolate')
 
         xi_n_dict[n] = inner

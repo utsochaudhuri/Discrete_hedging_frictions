@@ -1,5 +1,5 @@
 import numpy as np
-from scipy.stats import norm, linregress
+from scipy.stats import linregress
 import pickle
 from scipy.interpolate import interp1d
 

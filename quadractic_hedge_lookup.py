@@ -7,8 +7,8 @@ from scipy.interpolate import interp1d
 def call_option_payoff(S, K):
     return np.maximum(S - K, 0)
 
-def quadratic_hedge_lookup(n, random_walks=500000, sigma=0.2, mu=0.05/252, 
-                    r=0.05, K=100, init_price=100, time_horizon=252, delta_t=1, n_values=[1, 2, 4, 5, 10, 21, 63, 126, 252]):
+def quadratic_hedge_lookup(n, random_walks=500000, sigma=0.2, mu=0.05/252,
+                    r=0.05, K=100, init_price=100, time_horizon=252, delta_t=1):
     daily_sigma = sigma / np.sqrt(252)
 
     # Generating random price paths using Geometric Brownian Motion and calculating call option prices, deltas using BSM
@@ -39,27 +39,51 @@ def quadratic_hedge_lookup(n, random_walks=500000, sigma=0.2, mu=0.05/252,
         # Option payoff at maturity
         C_T = np.maximum(price_walks[:, -1] - K, 0)
 
-        bin_edges = np.arange(50, 200, 2)
+        bin_edges = np.arange(50, 200, 5)
         inner = {}
         for i in range(n):
+            if i == 0:
+                # all paths start at same price so no binning needed
+                xi_val = linregress(excess_return[:, 0], C_T).slope
+                inner[0] = interp1d([50, 200], [xi_val, xi_val], fill_value='extrapolate')  # function is constant regardless of price
+                continue
+
             prices_at_ti = price_walks[:, intervals[i]]
             bin_indices = np.digitize(prices_at_ti, bin_edges)
 
-            bin_midpoints = []
-            xi_vals = []
+            print(f"  step {i}: price range [{prices_at_ti.min():.1f}, {prices_at_ti.max():.1f}]")
+            print(f"  unique bin indices: {np.unique(bin_indices)[:10]}...")  # first 10
+
+            bin_midpoints, xi_vals = [], []
             for b in np.unique(bin_indices):
                 mask = bin_indices == b
-                if mask.sum() < 50:
+                count = mask.sum()
+                print(f"    bin {b}: {count} paths", end="")
+
+                # guards to prevent bad bins from entering the regression set
+                if b == 0 or b >= len(bin_edges):
+                    print(" -> skipped (edge)")
                     continue
+                if count < 50:
+                    print(" -> skipped (too few)")
+                    continue
+                if np.ptp(excess_return[mask, i]) == 0:
+                    print(" -> skipped (no variation)")
+                    continue
+
                 midpoint = (bin_edges[min(b, len(bin_edges)-1) - 1] + bin_edges[min(b, len(bin_edges)-1)]) / 2
                 try:
                     xi_val = linregress(excess_return[mask, i], C_T[mask]).slope
                 except ValueError:
-                    xi_val = 0.0  # no variation in stock move, option is deep OTM/ITM, hedge ratio is trivially 0 or 1
+                    xi_val = 0.0
                 bin_midpoints.append(midpoint)
                 xi_vals.append(xi_val)
+            print(f"  survived: {len(bin_midpoints)} bins")
 
-            # smooth interpolator so stage 2 can query any price
+            # no usable bins at this step so we fall back to a constant
+            if len(bin_midpoints) == 0:
+                inner[i] = interp1d([50, 200], [0.5, 0.5], fill_value='extrapolate')
+                continue
             inner[i] = interp1d(bin_midpoints, xi_vals, kind='linear', fill_value='extrapolate')
 
         xi_n_dict[n] = inner
@@ -77,7 +101,9 @@ random_walks = 500000
 r = 0.05 # risk-free rate for Black-Scholes
 K = 100 # strike price of call option for Black-Scholes
 c = 0.001 # transaction cost
-n_values = [1, 2, 4, 5, 10, 21, 63, 126, 252] # Number of times the portfolio is hedged
+
+# Avoid running with 252 if time_horizon since certain bins only take on 0 value (so eror from identical value regression case)
+n_values = [1, 2, 4, 5, 10, 21, 63, 126] # Number of times the portfolio is hedged
 
 xi_lookup = {}
 for n in n_values:

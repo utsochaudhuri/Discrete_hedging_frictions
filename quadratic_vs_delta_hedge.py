@@ -76,6 +76,7 @@ def quadratic_hedge_portfolio_calendar(n, random_walks=500000, sigma=0.2, mu=0.0
         # Constructing the xi values for n>1 for simualted paths with n>1
         xi_0 = float(xi_lookup[n][0](init_price))  # t_0, all paths start at 100
         xi_at_poi = np.column_stack([xi_lookup[n][i+1](price_walks[:, poi[i]]) for i in range(n-1)])
+        xi_at_poi = np.clip(xi_at_poi, 0, 1)
         xi_all = np.column_stack([np.full(random_walks, xi_0), xi_at_poi])
         xi_diffs = np.diff(xi_all, axis=1)
 
@@ -94,3 +95,63 @@ def quadratic_hedge_portfolio_calendar(n, random_walks=500000, sigma=0.2, mu=0.0
         pi_t_n -= transaction_cost
 
     return pi_t_n
+
+if __name__ == "__main__":
+    # Initial parameters
+    time_horizon = 252
+    delta_t = 1
+    mu = 0.05 / 252 # 5% annualised return
+    sigma = 0.1 # 10% annualised volatility
+    daily_sigma = sigma / np.sqrt(252) # daily volatility
+    init_price = 100
+    random_walks = 500000
+    r = 0.05 # risk-free rate for Black-Scholes
+    K = 100 # strike price of call option for Black-Scholes
+    c = 0.001 # transaction cost
+    n_values = [1, 2, 4, 5, 10, 21, 63, 126] # Number of times the portfolio is hedged
+    results = []
+
+
+    from main import hedge_portfolio_calendar
+
+    results_quad = []
+    results_delta = []
+    for n in n_values:
+        np.random.seed(42)
+        pi_quad = quadratic_hedge_portfolio_calendar(sigma=sigma, n=n)
+        np.random.seed(42)
+        pi_delta = hedge_portfolio_calendar(random_walks=500000, sigma=sigma, n=n)
+
+        results_quad.append({
+            'n': n,
+            'std': np.std(pi_quad),
+            'mean': np.mean(pi_quad),
+        })
+        results_delta.append({
+            'n': n,
+            'std': np.std(pi_delta),
+            'mean': np.mean(pi_delta),
+        })
+
+    n_vals = np.array([r['n'] for r in results_quad])
+    stds_quad = np.array([r['std'] for r in results_quad])
+    means_quad = np.array([r['mean'] for r in results_quad])
+    eshe_quad = stds_quad**2 + means_quad**2
+
+    stds_delta = np.array([r['std'] for r in results_delta])
+    means_delta = np.array([r['mean'] for r in results_delta])
+    eshe_delta = stds_delta**2 + means_delta**2
+
+    plt.figure(figsize=(12, 7))
+    plt.plot(n_vals, eshe_quad, marker='o', linestyle='-', color='blue', label='Quadratic Hedge')
+    plt.plot(n_vals, eshe_delta, marker='s', linestyle='--', color='red', label='Delta Hedge')
+    plt.title('Expected Squared Hedge Error vs Number of Hedges (n), c=0.001')
+    plt.xlabel('Number of Hedges (n)')
+    plt.ylabel('Expected Squared Hedge Error')
+    for i, txt in enumerate(eshe_quad):
+        plt.annotate(f'{txt:.2f}', (n_vals[i], eshe_quad[i]), textcoords="offset points", xytext=(0,10), ha='center', color='blue')
+    for i, txt in enumerate(eshe_delta):
+        plt.annotate(f'{txt:.2f}', (n_vals[i], eshe_delta[i]), textcoords="offset points", xytext=(0,-15), ha='center', color='red')
+    plt.legend()
+    plt.grid()
+    plt.show()

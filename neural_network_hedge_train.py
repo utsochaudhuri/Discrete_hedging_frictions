@@ -19,14 +19,14 @@ class HedgeNetwork(nn.Module):
             nn.ReLU(),
             nn.Linear(64, 64),
             nn.ReLU(),
-            nn.Linear(64, 1)
+            nn.Linear(64, 1),
         )
 
     def forward(self, x):
         return self.net(x)
 
-def simul_price_path(random_walks=100000, sigma=0.2, mu=0.05/252,
-                    r=0.05, K=100, init_price=100, time_horizon=252, delta_t=1):
+def simul_price_path(random_walks=100000, sigma=0.1, mu=0.05/252,
+                    init_price=100, time_horizon=252, delta_t=1):
     daily_sigma = sigma / np.sqrt(252)
 
     # Generating random price paths using Geometric Brownian Motion and calculating call option prices, deltas using BSM
@@ -38,16 +38,17 @@ def simul_price_path(random_walks=100000, sigma=0.2, mu=0.05/252,
 
     return price_walks
 
-def train_deep_hedge(n, price_walks, time_horizon=252, init_price=100, sigma=0.2, K=100,
+def train_deep_hedge(n, price_walks, time_horizon=252, init_price=100, sigma=0.1, K=100,
                     r=0.05, c=0.001):
     network = HedgeNetwork()
-    optimiser = optim.Adam(network.parameters(), lr=1e-4)
+    optimiser = optim.Adam(network.parameters(), lr=1e-3)
     dataset = torch.utils.data.TensorDataset(price_walks)
     dataloader = torch.utils.data.DataLoader(dataset, batch_size=1024, shuffle=True)
     intervals = np.linspace(0, time_horizon-1, n+1, dtype=int)
     call_price_0 = black_scholes_call(init_price, K, time_horizon / 252, r, sigma)
+    scheduler = optim.lr_scheduler.StepLR(optimiser, step_size=100, gamma=0.5)
 
-    for epoch in range(500):
+    for epoch in range(200):
         epoch_loss = 0.0
         for (batch_path,) in dataloader:
             h_all = []
@@ -83,13 +84,16 @@ def train_deep_hedge(n, price_walks, time_horizon=252, init_price=100, sigma=0.2
                             + c * h_all[:, -1] * batch_path[:, -1])
 
                 pi_T = pi_T - transaction_cost
-            
-            loss = torch.mean(pi_T**2)
+
+            # Penalising terms outisde of [0,1]
+            penalty = 0.1 * torch.mean(torch.clamp(h_all - 1, min=0)**2 + torch.clamp(-h_all, min=0)**2)
+            loss = torch.mean(pi_T**2) + penalty
             loss.backward()
             optimiser.step()
             optimiser.zero_grad()
             epoch_loss += loss.item()
 
+        scheduler.step()
         if epoch % 10 == 0:
             print(f"Epoch {epoch}: loss = {epoch_loss:.4f}")
 
@@ -107,7 +111,7 @@ if __name__ == "__main__":
     r = 0.05 # risk-free rate for Black-Scholes
     K = 100 # strike price of call option for Black-Scholes
     c = 0.001 # transaction cost
-    n_values = [1, 2, 4, 5, 10, 21, 63, 126] # Number of times the portfolio is hedged
+    n_values = [1, 2, 4, 5, 10, 21, 63, 126, 256] # Number of times the portfolio is hedged
     results = []
 
     price_walks_tensor = torch.tensor(simul_price_path(), dtype=torch.float32)

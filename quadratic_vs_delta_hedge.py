@@ -39,10 +39,6 @@ def black_scholes_call(S, K, T, r, sigma):
     call_price = S * norm.cdf(d1) - K * np.exp(-r * T) * norm.cdf(d2)
     return call_price
 
-# Call option payoff function
-def call_option_payoff(S, K):
-    return np.maximum(S - K, 0)
-
 # Hedging portfolio function with calendar rebalancing
 def quadratic_hedge_portfolio_calendar(n, random_walks=500000, sigma=0.2, mu=0.05/252, 
                     r=0.05, K=100, init_price=100, time_horizon=252, delta_t=1, c=0.001):
@@ -109,7 +105,6 @@ if __name__ == "__main__":
     K = 100 # strike price of call option for Black-Scholes
     c = 0.001 # transaction cost
     n_values = [1, 2, 4, 5, 10, 21, 63, 126] # Number of times the portfolio is hedged
-    results = []
 
 
     from main import hedge_portfolio_calendar
@@ -118,9 +113,9 @@ if __name__ == "__main__":
     results_delta = []
     for n in n_values:
         np.random.seed(42)
-        pi_quad = quadratic_hedge_portfolio_calendar(sigma=sigma, n=n)
+        pi_quad = quadratic_hedge_portfolio_calendar(sigma=sigma, n=n) # PnL quad
         np.random.seed(42)
-        pi_delta = hedge_portfolio_calendar(random_walks=500000, sigma=sigma, n=n)
+        pi_delta = hedge_portfolio_calendar(random_walks=500000, sigma=sigma, n=n) # PnL delta
 
         results_quad.append({
             'n': n,

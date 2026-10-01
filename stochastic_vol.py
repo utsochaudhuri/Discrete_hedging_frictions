@@ -106,7 +106,8 @@ def heston_hedge_portfolio_calendar(n, vol_surface, random_walks=100000,
         rho=rho, kappa=kappa, theta=theta, xi=xi, v0=v0)
 
     delta_0 = deltas[0, 0]          # initial delta, same for all paths
-    call_price_0 = call_prices[0, 0]  # initial call price, same for all paths
+    sigma_0 = float(vol_surface([[1.0, 1.0]]))
+    call_price_0, _ = black_scholes_call(init_price, K, time_horizon / 252, r, sigma_0)
     pi_t_n = np.zeros(random_walks)
 
     if n == 1:
@@ -221,7 +222,7 @@ if __name__ == "__main__":
     import matplotlib.pyplot as plt
     import numpy as np
 
-    n_values = [1, 2, 4, 5, 10, 21, 63, 126, 252]
+    n_values = [1]
     epsilons = [0.0025, 0.005, 0.0075, 0.01, 0.02]
     c = 0.001
 
@@ -239,59 +240,59 @@ if __name__ == "__main__":
     best_calendar = min(calendar_results, key=lambda x: x['eshe'])
     print(f"\nBest calendar: n*={best_calendar['n']}, E[Pi^2]={best_calendar['eshe']:.4f}")
 
-    # --- Delta-band rebalancing under Heston ---
-    print("\n=== Heston Delta-Band Rebalancing ===")
-    delta_results = []
-    for epsilon in epsilons:
-        pi_t = heston_hedge_portfolio_delta(epsilon, vol_surface)
-        std = np.std(pi_t)
-        mean = np.mean(pi_t)
-        eshe = std**2 + mean**2
-        delta_results.append({'epsilon': epsilon, 'std': std, 'mean': mean, 'eshe': eshe})
-        print(f"epsilon={epsilon:.3f}: std={std:.4f}, mean={mean:.4f}, E[Pi^2]={eshe:.4f}")
+    # # --- Delta-band rebalancing under Heston ---
+    # print("\n=== Heston Delta-Band Rebalancing ===")
+    # delta_results = []
+    # for epsilon in epsilons:
+    #     pi_t = heston_hedge_portfolio_delta(epsilon, vol_surface)
+    #     std = np.std(pi_t)
+    #     mean = np.mean(pi_t)
+    #     eshe = std**2 + mean**2
+    #     delta_results.append({'epsilon': epsilon, 'std': std, 'mean': mean, 'eshe': eshe})
+    #     print(f"epsilon={epsilon:.3f}: std={std:.4f}, mean={mean:.4f}, E[Pi^2]={eshe:.4f}")
 
-    best_delta = min(delta_results, key=lambda x: x['eshe'])
-    print(f"\nBest delta-band: epsilon*={best_delta['epsilon']:.3f}, E[Pi^2]={best_delta['eshe']:.4f}")
+    # best_delta = min(delta_results, key=lambda x: x['eshe'])
+    # print(f"\nBest delta-band: epsilon*={best_delta['epsilon']:.3f}, E[Pi^2]={best_delta['eshe']:.4f}")
 
-    # --- Convergence slope for Heston calendar ---
-    stds_calendar = np.array([r['std'] for r in calendar_results])
-    slope, _ = np.polyfit(np.log(n_values), np.log(stds_calendar), 1)
-    print(f"\nHeston calendar convergence slope: {slope:.4f}")
-    print(f"GBM baseline slope for comparison: -0.4727")
+    # # --- Convergence slope for Heston calendar ---
+    # stds_calendar = np.array([r['std'] for r in calendar_results])
+    # slope, _ = np.polyfit(np.log(n_values), np.log(stds_calendar), 1)
+    # print(f"\nHeston calendar convergence slope: {slope:.4f}")
+    # print(f"GBM baseline slope for comparison: -0.4727")
 
-    # --- Summary comparison table ---
-    print("\n=== Head-to-Head Summary ===")
-    print(f"{'Strategy':<30} {'Best E[Pi^2]':<15} {'Optimal param'}")
-    print(f"{'Heston calendar':<30} {best_calendar['eshe']:<15.4f} n*={best_calendar['n']}")
-    print(f"{'Heston delta-band':<30} {best_delta['eshe']:<15.4f} epsilon*={best_delta['epsilon']:.3f}")
-    winner = "delta-band" if best_delta['eshe'] < best_calendar['eshe'] else "calendar"
-    margin = abs(best_delta['eshe'] - best_calendar['eshe'])
-    print(f"\nWinner: {winner} by margin of {margin:.4f}")
+    # # --- Summary comparison table ---
+    # print("\n=== Head-to-Head Summary ===")
+    # print(f"{'Strategy':<30} {'Best E[Pi^2]':<15} {'Optimal param'}")
+    # print(f"{'Heston calendar':<30} {best_calendar['eshe']:<15.4f} n*={best_calendar['n']}")
+    # print(f"{'Heston delta-band':<30} {best_delta['eshe']:<15.4f} epsilon*={best_delta['epsilon']:.3f}")
+    # winner = "delta-band" if best_delta['eshe'] < best_calendar['eshe'] else "calendar"
+    # margin = abs(best_delta['eshe'] - best_calendar['eshe'])
+    # print(f"\nWinner: {winner} by margin of {margin:.4f}")
 
-    # --- Plot 1: log-log std vs N for Heston vs GBM ---
-    gbm_stds = [5.93, 4.39, 3.19, 2.90, 2.09, 1.47, 0.87, 0.62, 0.44]
-    fig, axes = plt.subplots(1, 2, figsize=(14, 6))
-    fig.suptitle('Heston vs GBM Discrete Hedging Comparison', fontsize=13)
+    # # --- Plot 1: log-log std vs N for Heston vs GBM ---
+    # gbm_stds = [5.93, 4.39, 3.19, 2.90, 2.09, 1.47, 0.87, 0.62, 0.44]
+    # fig, axes = plt.subplots(1, 2, figsize=(14, 6))
+    # fig.suptitle('Heston vs GBM Discrete Hedging Comparison', fontsize=13)
 
-    axes[0].loglog(n_values, stds_calendar, marker='o', color='red', label='Heston (implied vol delta)')
-    axes[0].loglog(n_values, gbm_stds, marker='o', color='blue', label='GBM (fixed sigma delta)')
-    axes[0].set_xlabel('N (rebalances)')
-    axes[0].set_ylabel('Std of Pi_T')
-    axes[0].set_title('Convergence: Heston vs GBM')
-    axes[0].legend()
-    axes[0].grid(True, which='both', alpha=0.3)
+    # axes[0].loglog(n_values, stds_calendar, marker='o', color='red', label='Heston (implied vol delta)')
+    # axes[0].loglog(n_values, gbm_stds, marker='o', color='blue', label='GBM (fixed sigma delta)')
+    # axes[0].set_xlabel('N (rebalances)')
+    # axes[0].set_ylabel('Std of Pi_T')
+    # axes[0].set_title('Convergence: Heston vs GBM')
+    # axes[0].legend()
+    # axes[0].grid(True, which='both', alpha=0.3)
 
-    # --- Plot 2: E[Pi^2] vs epsilon for delta-band under Heston ---
-    delta_eshes = [r['eshe'] for r in delta_results]
-    axes[1].plot(epsilons, delta_eshes, marker='o', color='red', label='Heston delta-band')
-    axes[1].axhline(y=best_calendar['eshe'], color='blue', linestyle='--',
-                    label=f"Best Heston calendar (n*={best_calendar['n']}): {best_calendar['eshe']:.4f}")
-    axes[1].set_xlabel('Epsilon')
-    axes[1].set_ylabel('E[Pi_T^2]')
-    axes[1].set_title('Delta-band vs Calendar under Heston')
-    axes[1].legend()
-    axes[1].grid()
+    # # --- Plot 2: E[Pi^2] vs epsilon for delta-band under Heston ---
+    # delta_eshes = [r['eshe'] for r in delta_results]
+    # axes[1].plot(epsilons, delta_eshes, marker='o', color='red', label='Heston delta-band')
+    # axes[1].axhline(y=best_calendar['eshe'], color='blue', linestyle='--',
+    #                 label=f"Best Heston calendar (n*={best_calendar['n']}): {best_calendar['eshe']:.4f}")
+    # axes[1].set_xlabel('Epsilon')
+    # axes[1].set_ylabel('E[Pi_T^2]')
+    # axes[1].set_title('Delta-band vs Calendar under Heston')
+    # axes[1].legend()
+    # axes[1].grid()
 
-    plt.tight_layout()
-    plt.savefig('heston_comparison.png', dpi=150, bbox_inches='tight')
-    plt.show()
+    # plt.tight_layout()
+    # plt.savefig('heston_comparison.png', dpi=150, bbox_inches='tight')
+    # plt.show()

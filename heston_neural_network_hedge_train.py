@@ -167,7 +167,7 @@ if __name__ == "__main__":
     r = 0.05 # risk-free rate for Black-Scholes
     K = 100 # strike price of call option for Black-Scholes
     c = 0.001 # transaction cost
-    n_values = [1, 2, 4, 5, 10, 21, 63, 126] # Number of times the portfolio is hedged
+    n_values = [2, 4, 5, 10, 21, 63, 126] # Number of times the portfolio is hedged
     results = []
     price_walks, call_prices, deltas, implied_vols = heston_model(vol_surface=vol_surface)  # Unpack the tuple returned by heston_model
 

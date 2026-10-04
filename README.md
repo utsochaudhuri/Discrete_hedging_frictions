@@ -1,6 +1,6 @@
 # Discrete Option Hedging Under Market Frictions
 
-A computational study of option hedging when rebalancing is discrete and trading is costly. The project develops a sequence of hedging strategies — from the classical Black-Scholes delta hedge to a neural-network deep hedge — and evaluates each under both constant-volatility (Geometric Brownian Motion) and stochastic-volatility (Heston) dynamics.
+A computational study of option hedging when rebalancing is discrete and trading is costly. The project develops a sequence of hedging strategies from the classical Black-Scholes delta hedge to a neural-network deep hedge and evaluates each under both constant-volatility (Geometric Brownian Motion) and stochastic-volatility (Heston) dynamics.
 
 Supervised research conducted with Dr. Paul Johnson, University of Manchester.
 
@@ -16,7 +16,7 @@ E[Π_T²] = Var(Π_T) + E[Π_T]²,
 
 where Π_T denotes the terminal profit and loss of the hedged portfolio. The central question is how the choice of hedge ratio and rebalancing rule affects this quantity, and whether data-driven methods can outperform the classical delta hedge once the idealised assumptions are removed.
 
-The work proceeds through three hedge ratios — the Black-Scholes delta, the quadratic (mean-variance) hedge, and the deep hedge — each studied under GBM and then under Heston dynamics.
+The work proceeds through three hedge ratios: the Black-Scholes delta, the quadratic (mean-variance) hedge, and the deep neural hedge where each is studied under GBM and then under Heston dynamics.
 
 ## Theoretical Framework
 
@@ -104,7 +104,7 @@ Here d arises from solving the Heston pricing equation in Fourier space and enco
 C_BS(σ) − C_Heston = 0
 ```
 
-for σ, using Brent's method on the monotone map σ ↦ C_BS(σ). Repeating this across a grid of moneyness and maturity values yields the surface, which is wrapped in a regular-grid interpolator so that any (moneyness, time-to-expiry) query during hedging returns an implied volatility in constant time. Because the surface is generated from Heston prices, it reproduces the characteristic volatility smile and term structure of stochastic-volatility models — in particular the asymmetric skew induced by the negative correlation ρ — which is precisely the structure the delta hedger is forced to rely on and the deep hedger learns to see past.
+for σ, using Brent's method on the monotone map σ ↦ C_BS(σ). Repeating this across a grid of moneyness and maturity values yields the surface, which is wrapped in a regular-grid interpolator so that any (moneyness, time-to-expiry) query during hedging returns an implied volatility in constant time. Because the surface is generated from Heston prices, it reproduces the characteristic volatility smile and term structure of stochastic-volatility models, in particular the asymmetric skew induced by the negative correlation ρ, which is precisely the structure the delta hedger is forced to rely on and the deep hedger learns to see past.
 
 ![Heston implied volatility surface](figures/vol_surface_K100_r5pct_kappa2.0_theta0.04_xi0.3_rho0.7.png)
 

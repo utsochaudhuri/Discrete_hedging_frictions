@@ -14,7 +14,7 @@ def black_scholes_call(S, K, T, r, sigma):
 
 def neural_heston_hedge_portfolio_calendar(n, price_walks):
     network = HedgeNetwork()
-    network.load_state_dict(torch.load(f'deep_hedge_heston_n{n}.pt'))
+    network.load_state_dict(torch.load(f'models/heston/deep_hedge_heston_n{n}.pt'))
     network.eval()
 
     with torch.no_grad():
@@ -78,7 +78,7 @@ if __name__ == "__main__":
     # Random price walks that will be tested on neural and delta case
     np.random.seed(42)
     import pickle
-    with open('vol_surface_K100_r5pct_v00.04_kappa2.0_theta0.04_xi0.3_rho0.7.pkl', 'rb') as f:
+    with open('pickles/vol_surface_K100_r5pct_v00.04_kappa2.0_theta0.04_xi0.3_rho0.7.pkl', 'rb') as f:
         vol_surface = pickle.load(f)['interpolator']
     price_walks = torch.tensor(heston_model(vol_surface=vol_surface)[0], dtype=torch.float32) 
 
@@ -121,4 +121,5 @@ if __name__ == "__main__":
         plt.annotate(f'{txt:.2f}', (n_vals[i], eshe_delta[i]), textcoords="offset points", xytext=(0,-15), ha='center', color='red')
     plt.legend()
     plt.grid()
+    plt.savefig('figures/heston_neural_vs_delta.png', dpi=150, bbox_inches='tight')
     plt.show()

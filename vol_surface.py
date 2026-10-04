@@ -167,7 +167,7 @@ if __name__ == "__main__":
         }
     }
 
-    filename = (f"vol_surface_K{K}_r{int(r*100)}pct_v0{v0}_"
+    filename = (f"pickles/vol_surface_K{K}_r{int(r*100)}pct_v0{v0}_"
                 f"kappa{kappa}_theta{theta}_xi{xi}_rho{abs(rho)}.pkl")
 
     with open(filename, 'wb') as f:
@@ -191,7 +191,7 @@ if __name__ == "__main__":
         fontsize=12)
     fig.colorbar(surf, ax=ax, shrink=0.5, label='Implied Vol (%)')
 
-    plot_filename = (f"vol_surface_K{K}_r{int(r*100)}pct_"
+    plot_filename = (f"figures/vol_surface_K{K}_r{int(r*100)}pct_"
                      f"kappa{kappa}_theta{theta}_xi{xi}_rho{abs(rho)}.png")
     plt.savefig(plot_filename, dpi=150, bbox_inches='tight')
     print(f"Vol surface plot saved to {plot_filename}")

@@ -215,7 +215,7 @@ def heston_hedge_portfolio_delta(epsilon, vol_surface, random_walks=100000,
 
 if __name__ == "__main__":
     # Load precomputed vol surface — built once in vol_surface.py
-    with open('vol_surface_K100_r5pct_v00.04_kappa2.0_theta0.04_xi0.3_rho0.7.pkl', 'rb') as f:
+    with open('pickles/vol_surface_K100_r5pct_v00.04_kappa2.0_theta0.04_xi0.3_rho0.7.pkl', 'rb') as f:
         surface_data = pickle.load(f)
     vol_surface = surface_data['interpolator']
 
@@ -294,5 +294,5 @@ if __name__ == "__main__":
     axes[1].grid()
 
     plt.tight_layout()
-    plt.savefig('heston_comparison.png', dpi=150, bbox_inches='tight')
+    plt.savefig('figures/heston_vs_gbm_convergence_and_strategy.png', dpi=150, bbox_inches='tight')
     plt.show()

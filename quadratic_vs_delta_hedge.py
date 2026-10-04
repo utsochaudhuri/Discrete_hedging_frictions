@@ -4,7 +4,7 @@ from scipy.stats import norm
 import pickle
 
 # Loading the xi_lookup dictionary from the pickle file
-with open('xi_lookup_K100_r5pct_sigma0.1_S0100_500k.pkl', 'rb') as f: 
+with open('pickles/xi_lookup_K100_r5pct_sigma0.1_S0100_500k.pkl', 'rb') as f: 
     xi_lookup = pickle.load(f)
 
 # # If you want to run the code below, with different parameters, you can uncomment the following lines and run the code to generate a new xi_lookup dictionary.
@@ -30,7 +30,7 @@ with open('xi_lookup_K100_r5pct_sigma0.1_S0100_500k.pkl', 'rb') as f:
 #     print("done")
     
 # # Save the xi_lookup dictionary to a pickle file
-# with open('you_filename.pkl', 'wb') as f: pickle.dump(xi_lookup, f)
+# with open('pickles/you_filename.pkl', 'wb') as f: pickle.dump(xi_lookup, f)
 
 # Black Scholes option pricing function
 def black_scholes_call(S, K, T, r, sigma):

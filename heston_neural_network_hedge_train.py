@@ -5,7 +5,7 @@ import torch.optim as optim
 from scipy.stats import norm
 from main import black_scholes_call
 import pickle
-with open('vol_surface_K100_r5pct_v00.04_kappa2.0_theta0.04_xi0.3_rho0.7.pkl', 'rb') as f:
+with open('pickles/vol_surface_K100_r5pct_v00.04_kappa2.0_theta0.04_xi0.3_rho0.7.pkl', 'rb') as f:
     vol_surface = pickle.load(f)['interpolator']
 
 def heston_model(vol_surface, random_walks=100000, mu=0.05/252,
@@ -176,5 +176,5 @@ if __name__ == "__main__":
     for n in n_values:
         print(f"Running n={n}...", end=" ")
         network = train_deep_hedge(n=n, price_walks=price_walks_tensor, implied_vols=implied_vols_tensor)
-        torch.save(network.state_dict(), f'deep_hedge_heston_n{n}.pt')
+        torch.save(network.state_dict(), f'models/heston/deep_hedge_heston_n{n}.pt')
         print('done')

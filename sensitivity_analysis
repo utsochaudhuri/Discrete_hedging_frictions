@@ -128,7 +128,7 @@ for result in results:
 
 ## Anlysis of convergence rates with optimal number of hedges (n*), epsilon benchmark (e*) under GBM and Heston model
 # Load precomputed vol surface
-with open('vol_surface_K100_r5pct_v00.04_kappa2.0_theta0.04_xi0.3_rho0.7.pkl', 'rb') as f:
+with open('pickles/vol_surface_K100_r5pct_v00.04_kappa2.0_theta0.04_xi0.3_rho0.7.pkl', 'rb') as f:
     surface_data = pickle.load(f)
 vol_surface = surface_data['interpolator']
  

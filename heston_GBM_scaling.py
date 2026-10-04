@@ -58,5 +58,5 @@ ax.legend()
 ax.grid(True, which='both', alpha=0.3)
 
 plt.tight_layout()
-plt.savefig('sensitivity_analysis/scaling_laws_gbm_vs_heston.png', dpi=150, bbox_inches='tight')
+plt.savefig('figures/sensitivity_analysis/scaling_laws_gbm_vs_heston.png', dpi=150, bbox_inches='tight')
 plt.show()

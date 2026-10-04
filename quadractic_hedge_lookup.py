@@ -113,4 +113,4 @@ for n in n_values:
     print("done")
     
 # Save the xi_lookup dictionary to a pickle file
-with open('xi_lookup_K100_r5pct_sigma0.1_S0100_500k.pkl', 'wb') as f: pickle.dump(xi_lookup, f)
+with open('pickles/xi_lookup_K100_r5pct_sigma0.1_S0100_500k.pkl', 'wb') as f: pickle.dump(xi_lookup, f)

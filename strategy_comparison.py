@@ -88,7 +88,7 @@ for config in cost_configs:
                          textcoords="offset points", xytext=(0, 8), ha='center', fontsize=8)
 
     plt.tight_layout()
-    plt.savefig(f'strategy_comparison_c{float(c*100)}pct.png', dpi=150, bbox_inches='tight')
+    plt.savefig(f'figures/strategy_comparison_c{float(c*100)}pct.png', dpi=150, bbox_inches='tight')
     plt.show()
 
     winner = "delta-band" if best_delta['eshe'] < best_calendar['eshe'] else "fixed-interval"

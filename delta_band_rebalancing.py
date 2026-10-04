@@ -1,7 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.stats import norm
-from main import hedge_portfolio_calendar, hedge_portfolio_delta
+from main import hedge_portfolio_delta
 
 # Initial parameters
 time_horizon = 252

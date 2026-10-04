@@ -118,5 +118,5 @@ if __name__ == "__main__":
     for n in n_values:
         print(f"Running n={n}...", end=" ")
         network = train_deep_hedge(n=n, price_walks=price_walks_tensor)
-        torch.save(network.state_dict(), f'deep_hedge_n{n}_K100_sigma0.1.pt')
+        torch.save(network.state_dict(), f'models/gbm/deep_hedge_n{n}_K100_sigma0.1.pt')
         print('done')

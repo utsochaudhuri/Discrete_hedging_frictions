@@ -28,7 +28,7 @@ def simul_price_path(random_walks=100000, sigma=0.1, mu=0.05/252,
 
 def neural_hedge_portfolio_calendar(n, price_walks):
     network = HedgeNetwork()
-    network.load_state_dict(torch.load(f'deep_hedge_n{n}_K100_sigma0.1.pt'))
+    network.load_state_dict(torch.load(f'models/gbm/deep_hedge_n{n}_K100_sigma0.1.pt'))
     network.eval()
 
     with torch.no_grad():
@@ -125,4 +125,5 @@ if __name__ == "__main__":
         plt.annotate(f'{txt:.2f}', (n_vals[i], eshe_delta[i]), textcoords="offset points", xytext=(0,-15), ha='center', color='red')
     plt.legend()
     plt.grid()
+    plt.savefig('figures/gbm_neural_vs_delta.png', dpi=150, bbox_inches='tight')
     plt.show()

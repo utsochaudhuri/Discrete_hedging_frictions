@@ -3,7 +3,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from scipy.interpolate import griddata
 
-df = pd.read_csv('aapl_options_snapshot.csv')
+df = pd.read_csv('csv/aapl_options_snapshot.csv')
 
 # # Pull options data for AAPL from LSEG Data Platform
 # import lseg.data as ld

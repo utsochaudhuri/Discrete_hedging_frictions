@@ -3,7 +3,7 @@ The following file gives the implied volatility of the call option using the
 moneyness (S/K) and time-to-expiry (T) producing a 2D surface with each 
 point representing the implied vol for that combo of S/K and T.
 
-Parameters used:
+Parameters used (for theoretical Heston model):
 - K = 100 (strike price)
 - r = 0.05 (risk-free rate)
 - v0 = 0.04 (initial variance, equivalent to 20% vol)
@@ -12,6 +12,8 @@ Parameters used:
 - xi = 0.3 (vol of vol)
 - rho = -0.7 (correlation, negative leverage effect)
 - n_moneyness = 50, n_time = 50 (grid resolution)
+
+Parameters can be adjusted in the main block to generate different surfaces.
 """
 import numpy as np
 import pickle
@@ -137,15 +139,15 @@ def build_vol_surface(K, r, v0, kappa, theta, xi, rho,
 if __name__ == "__main__":
     # Initial Parameters
     K = 100
-    r = 0.05
-    v0 = 0.04
-    kappa = 2.0
-    theta = 0.04
-    xi = 0.3
-    rho = -0.7
+    r = 0.04
+    v0 = 0.0222
+    kappa = 15.5197
+    theta = 0.1002
+    xi = 0.4342
+    rho = -0.5283
     n_moneyness = 50
     n_time = 50
-
+    
     print("Building vol surface...")
     print(f"Parameters: K={K}, r={r}, v0={v0}, kappa={kappa}, "
           f"theta={theta}, xi={xi}, rho={rho}, "
@@ -167,8 +169,7 @@ if __name__ == "__main__":
         }
     }
 
-    filename = (f"pickles/vol_surface_K{K}_r{int(r*100)}pct_v0{v0}_"
-                f"kappa{kappa}_theta{theta}_xi{xi}_rho{abs(rho)}.pkl")
+    filename = (f"pickles/AAPL_vol_surface_2020_2024.pkl")
 
     with open(filename, 'wb') as f:
         pickle.dump(surface_data, f)
@@ -191,8 +192,7 @@ if __name__ == "__main__":
         fontsize=12)
     fig.colorbar(surf, ax=ax, shrink=0.5, label='Implied Vol (%)')
 
-    plot_filename = (f"figures/vol_surface_K{K}_r{int(r*100)}pct_"
-                     f"kappa{kappa}_theta{theta}_xi{xi}_rho{abs(rho)}.png")
+    plot_filename = (f"figures/AAPL_vol_surface.png")
     plt.savefig(plot_filename, dpi=150, bbox_inches='tight')
     print(f"Vol surface plot saved to {plot_filename}")
     plt.show()

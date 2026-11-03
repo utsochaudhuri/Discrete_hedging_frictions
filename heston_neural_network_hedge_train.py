@@ -5,12 +5,12 @@ import torch.optim as optim
 from scipy.stats import norm
 from main import black_scholes_call
 import pickle
-with open('pickles/vol_surface_K100_r5pct_v00.04_kappa2.0_theta0.04_xi0.3_rho0.7.pkl', 'rb') as f:
+with open('pickles/AAPL_vol_surface_2020_2024.pkl', 'rb') as f:
     vol_surface = pickle.load(f)['interpolator']
 
-def heston_model(vol_surface, random_walks=100000, mu=0.05/252,
-                 r=0.05, K=100, init_price=100, time_horizon=252,
-                 delta_t=1, rho=-0.7, kappa=2, theta=0.04, xi=0.3, v0=0.04):
+def heston_model(vol_surface, random_walks=100000, mu=0.04/252,
+                 r=0.04, K=100, init_price=100, time_horizon=252,
+                 delta_t=1, rho=-0.5283, kappa=15.5197, theta=0.1002, xi=0.4342, v0=0.0222):
     """
     Simulates Heston stochastic volatility paths via Euler-Maruyama.
     Uses the precomputed implied vol surface to compute BS delta at each step,
@@ -93,7 +93,7 @@ class HedgeNetwork(nn.Module):
         return self.net(x)
 
 def train_deep_hedge(n, price_walks, implied_vols, time_horizon=252, init_price=100, sigma=0.1, K=100,
-                    r=0.05, c=0.001):
+                    r=0.04, c=0.001):
     network = HedgeNetwork()
     optimiser = optim.Adam(network.parameters(), lr=1e-3)
     dataset = torch.utils.data.TensorDataset(price_walks, implied_vols)
@@ -159,15 +159,15 @@ if __name__ == "__main__":
     # Initial parameters
     time_horizon = 252
     delta_t = 1
-    mu = 0.05 / 252 # 5% annualised return
-    sigma = 0.1 # 10% annualised volatility
+    mu = 0.04 / 252 # 4% annualised return
+    sigma = 0.149 # 14.9% annualised volatility ~ √v₀ = √0.0222 ≈ 0.149
     daily_sigma = sigma / np.sqrt(252) # daily volatility
     init_price = 100
     random_walks = 100000
-    r = 0.05 # risk-free rate for Black-Scholes
+    r = 0.04 # risk-free rate for Black-Scholes
     K = 100 # strike price of call option for Black-Scholes
     c = 0.001 # transaction cost
-    n_values = [2, 4, 5, 10, 21, 63, 126] # Number of times the portfolio is hedged
+    n_values = [126] # Number of times the portfolio is hedged
     results = []
     price_walks, call_prices, deltas, implied_vols = heston_model(vol_surface=vol_surface)  # Unpack the tuple returned by heston_model
 
@@ -176,5 +176,5 @@ if __name__ == "__main__":
     for n in n_values:
         print(f"Running n={n}...", end=" ")
         network = train_deep_hedge(n=n, price_walks=price_walks_tensor, implied_vols=implied_vols_tensor)
-        torch.save(network.state_dict(), f'models/heston/deep_hedge_heston_n{n}.pt')
+        torch.save(network.state_dict(), f'models/AAPL/deep_hedge_heston_n{n}.pt')
         print('done')

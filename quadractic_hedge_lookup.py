@@ -106,6 +106,7 @@ c = 0.001 # transaction cost
 n_values = [1, 2, 4, 5, 10, 21, 63, 126] # Number of times the portfolio is hedged
 
 xi_lookup = {}
+np.random.seed(42)  # For reproducibility
 for n in n_values:
     print(f"Running n={n}...", end=" ")
     result = quadratic_hedge_lookup(n=n, random_walks=random_walks, sigma=sigma, mu=mu, r=r, K=K, init_price=init_price, time_horizon=time_horizon, delta_t=delta_t)

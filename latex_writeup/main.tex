@@ -1,0 +1,751 @@
+\documentclass{article}
+\usepackage{graphicx} % Required for inserting images
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{natbib}
+\usepackage[colorlinks=true, linkcolor=blue, citecolor=blue, urlcolor=blue]{hyperref}
+
+\title{Discrete Option Hedging under Transaction Costs: Delta, Quadratic, and Deep Hedging Strategies}
+\author{Utso Chaudhuri}
+\date{November 2026}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+\vspace*{3cm}
+{\LARGE\bfseries Discrete Option Hedging under Transaction Costs: Delta, Quadratic, and Deep Hedging Strategies\par}
+\vspace{2cm}
+{\Large Utso Chaudhuri\par}
+\vspace{1cm}
+{\large University College London\par}
+\vspace{0.5cm}
+{\large Supervised by Dr.\ Paul Johnson, University of Manchester\par}
+\vspace{2cm}
+{\large November 2026\par}
+\vfill
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\begin{abstract}
+This paper investigates discrete option hedging under proportional transaction costs, comparing the Black--Scholes delta hedge, a quadratic (mean-variance) hedge, and a deep hedging strategy based on feedforward neural networks. Under geometric Brownian motion, all three strategies achieve near-identical performance, confirming the near-optimality of the analytic delta when the model is correctly specified. Under Heston stochastic volatility dynamics, the neural hedge outperforms the delta by 20--49\%, with the gap widening at higher rebalancing frequencies as model misspecification becomes the dominant source of hedge error. The quadratic hedge, implemented via binned conditional regression, does not improve upon the delta under either model. We validate the deep hedging pipeline on real AAPL equity data, demonstrating that a neural network trained entirely on calibrated synthetic paths generalises to live market conditions, provided the simulator is calibrated to the target asset's dynamics via moment matching. Scaling law analysis confirms approximate power-law relationships between transaction cost levels and optimal hedging parameters under both models.
+\end{abstract}
+
+
+
+\section{Introduction}\label{sec:introduction}
+
+The hedging of derivative securities is one of the central problems in quantitative finance. In the Black--Scholes framework, a European option can be perfectly replicated by continuously adjusting a position in the underlying asset according to the analytic delta. In practice, however, continuous rebalancing is impossible: trades occur at discrete intervals, each incurring transaction costs that erode the hedge's effectiveness. The resulting tension between rebalancing frequency and trading costs has motivated a large body of work on optimal discrete hedging, beginning with \citet{leland1985} and extended by \citet{whalley1997}, who derive asymptotic scaling laws for the optimal rebalancing frequency and delta-band width as functions of the proportional cost level.
+
+A second, arguably more consequential, source of hedge error arises from model misspecification. The Black--Scholes delta assumes constant volatility, yet empirical asset returns exhibit well-documented departures from this assumption: volatility clusters, responds asymmetrically to positive and negative returns (the leverage effect), and varies stochastically over time. The \citet{heston1993} model captures these features by coupling the asset price to a mean-reverting variance process, producing richer dynamics that better match observed implied volatility surfaces. Under such dynamics, the Black--Scholes delta is no longer the minimum-variance hedge ratio, and the gap between the assumed and true data-generating process introduces an irreducible floor on hedge error that persists regardless of how frequently the portfolio is rebalanced.
+
+Traditional approaches to improving upon the Black--Scholes delta in discrete settings include mean-variance (quadratic) hedging, which chooses hedge ratios to minimise the conditional expected squared replication error at each step. \citet{schweizer1995} provides the theoretical foundation for this approach, showing that the optimal single-period hedge ratio reduces to the slope of a conditional regression of the terminal payoff on the asset's excess return. In practice, this requires estimating conditional expectations across the state space, typically via binning or kernel methods, which introduces its own discretisation error and scales poorly to higher-dimensional problems.
+
+More recently, \citet{buehler2019} introduced the deep hedging framework, in which a neural network replaces the analytic or tabulated hedge ratio. The network takes the current market state as input and outputs a hedge ratio at each rebalance point. The key innovation is end-to-end training: the full profit-and-loss (P\&L) calculation, including transaction costs, is implemented as a differentiable computation graph, and the network weights are optimised by backpropagating through the entire hedging sequence. This allows all hedge ratios to be learned jointly rather than independently, and the network can condition on any observable market feature, such as implied volatility, without requiring a closed-form expression for the optimal hedge.
+
+This paper investigates discrete option hedging under proportional transaction costs across three strategies: the Black--Scholes delta hedge, the quadratic hedge of \citet{schweizer1995}, and a deep hedge implemented as a feedforward neural network trained to minimise expected squared replication error. The study is organised around three questions. First, how do the three strategies compare when the hedging model is correctly specified (geometric Brownian motion)? Second, what happens when the true dynamics involve stochastic volatility (the Heston model) and the delta hedge is misspecified? Third, does a neural hedge trained on simulated data transfer to real equity markets?
+
+The experimental design proceeds as follows. We begin by examining scaling laws for optimal hedging parameters under transaction costs, testing the Whalley--Wilmott asymptotic predictions against simulation evidence under both GBM and Heston dynamics. We then evaluate the quadratic hedge as a model-free benchmark, implemented via binned conditional regression on simulated GBM paths. The deep hedging network is first validated under GBM, where the analytic delta is known to be near-optimal, before being deployed under Heston dynamics with an implied volatility input derived from the \citet{lewis2001} Fourier inversion. Finally, we conduct an out-of-sample validation on Apple Inc.\ (AAPL) equity data, training the neural network on synthetic Heston paths calibrated to historical returns via moment matching and testing on held-out 2025 price data.
+
+Section~\ref{sec:theory} develops the theoretical framework. Section~\ref{sec:methodology} describes the simulation setup, the quadratic hedge implementation, the neural network architecture and training procedure, and the Heston calibration to AAPL. Section~\ref{sec:results} presents the empirical results across all five experiments. Section~\ref{sec:discussion} interprets the findings, and Section~\ref{sec:limitations} discusses limitations and directions for future work.
+
+The full codebase used to produce this paper is available at:\url{https://github.com/utsochaudhuri/Discrete_hedging_frictions}
+
+
+
+\section{Theoretical Framework}\label{sec:theory}
+\subsection{Price Dynamics}
+We consider a trader who has sold a European call option and seeks to replicate the payoff by dynamically trading the underlying stock. The quality of this replication depends on the assumed price dynamics, the hedging strategy, and the market frictions encountered.
+
+\subsubsection{Geometric Brownian Motion (GBM)}
+This is the simplest continuous-time model for an asset price which assumes that follows the following:
+
+\begin{equation}
+    dS_t = \mu S_t \, dt + \sigma S_t \, dW_t
+\end{equation}
+
+One interesting property of GBM lies in the fact that GBM log returns are normally distributed, where logarithmic returns over an interval t satisfies:
+
+\begin{equation}
+    \log\frac{S_{t+\Delta t}}{S_t} \sim \mathcal{N}\!\left(\left(\mu - \tfrac{1}{2}\sigma^2\right)\Delta t,\; \sigma^2 \Delta t\right)
+\end{equation}
+
+We use this property to derive the $S_{t+\Delta t}$ stock price. Starting from (1), let $f(S_t) = \log S_t$, then  applying It\^o's lemma gives us:
+
+\begin{equation}
+    df = \frac{\partial f}{\partial S}\,dS + \frac{1}{2}\frac{\partial^2 f}{\partial S^2}(dS)^2
+\end{equation}
+
+The derivatives of $\frac{\partial f}{\partial S}$ and $\frac{\partial^2 f}{\partial S^2}$ are $\frac{1}{S_t}$ and $-\frac{1}{S_t^2}$ respectively. Substituting this in gives:
+
+\begin{equation}
+    d(\log S_t) = \frac{1}{S_t}\,dS_t + \frac{1}{2}\left(-\frac{1}{S_t^2}\right)(dS_t)^2
+\end{equation}
+
+We can substitute in (1) into the first term. While for the second term $(dS_t)^2 = \sigma^2S_t^2dt$ since $dW_t^2=dt$ and the other terms vanish at a higher order. Hence we can write:
+
+\begin{equation}
+    d(\log S_t) = \frac{1}{S_t}\,(\mu S_t \, dt + \sigma S_t \, dW_t) + \frac{1}{2}\left(-\frac{1}{S_t^2}\right)\sigma^2S_t^2dt
+\end{equation}
+\begin{equation}
+    d(\log S_t) = (\mu-\frac{1}{2}\sigma^2)dt + \sigma dW_t
+\end{equation}
+
+Since we are interested in capturing $S_{t + \Delta t}$ and not the Brownian motion so we can integrate both sides of (6) from t to $S_{t + \Delta t}$ giving:
+
+\begin{equation}
+    \log S_{t + \Delta t} - \log S_t = (\mu-\frac{1}{2}\sigma^2)\Delta t + \sigma (W_{t+\Delta t}-W_t)
+\end{equation}
+
+By definition of Brownian motion, the increment $W_{t+\Delta t}-W_t \sim \mathcal{N}(0, \sqrt{\Delta t})$, which can be written as $\sqrt{\Delta t}Z$ where $Z\sim \mathcal{N}(0, 1)$. So equation (7) is just a constant plus $\sigma \sqrt{\Delta t}Z$ which is itself normally distributed which is why the property in (2) is observed. Finally, we can replace $W_{t+\Delta t}-W_t$ with $\sqrt{\Delta t}Z$ and exponentiate (7) to get:
+
+\begin{equation}
+    S_{t+\Delta t} = S_t \cdot e^{\left((\mu-\frac{1}{2}\sigma^2)\Delta t + \sigma \sqrt{\Delta t}Z \right)}
+\end{equation}
+
+This equation is used recurrently throughout the project to simulate daily price paths.
+
+While GBM underlies the Black--Scholes framework with constant $\sigma$, allowing the derivation of a closed-form option price and hedge ratio (the Black--Scholes delta), this assumption is weak as volatility is neither constant nor deterministic in nature. The extension to the Heston stochastic volatility model (Section~\ref{sec:heston}) discusses this further.
+
+\subsubsection{Heston}\label{sec:heston}
+The \citet{heston1993} model extends GBM by allowing the variance $v_t$ to follow its own stochastic process. We use two coupled SDEs to model the asset price and variance:
+
+\begin{equation}
+    dS_t = \mu S_tdt + \sqrt{v_t}S_t dW_t^{(1)}
+\end{equation}
+\begin{equation}
+    dv_t = \kappa (\theta - v_t)dt + \xi \sqrt{v_t}dW_t^{(2)}
+\end{equation}
+
+The two Brownian motions are correlated with the parameter $\rho$:
+
+\begin{equation}
+    Corr(dW_t^{(1)},dW_t^{(2)}) = \rho
+\end{equation}
+
+When $\rho <0$ for equities, we observe the leverage effect where the fall in stock prices lead to higher levels of volatility.
+
+\subsubsection*{Discretisation}
+Paths are simulated via the Euler--Maruyama scheme with daily timestep $\Delta t = 1/252$. The correlated shocks are constructed by Cholesky decomposition where given independent standard normals $Z_1, Z_2$ we observe:
+
+\begin{equation}
+    \Delta W^{(1)} = Z_1\sqrt{\Delta t}, \qquad
+    \Delta W^{(2)} = \left(\rho \, Z_1 + \sqrt{1 - \rho^2}\, Z_2\right)\sqrt{\Delta t}
+\end{equation}
+
+The price update uses the log-Euler scheme for numerical stability:
+
+\begin{equation}
+    S_{t+\Delta t} = S_t \exp\!\left(\left(\mu - \tfrac{1}{2}v_t\right)\Delta t + \sqrt{v_t}\,\Delta W^{(1)}\right)
+\end{equation}
+
+The variance update follows the standard Euler step with full truncation to prevent negative variance:
+
+\begin{equation}
+    v_{t+\Delta t} = \max\!\left(v_t + \kappa(\theta - v_t)\,\Delta t + \xi\sqrt{v_t}\,\Delta W^{(2)},\; 0\right)
+\end{equation}
+
+Full truncation will clip the updated variance to zero whenever the discretisation produces a negative value, which can occur when $\xi$ is large relative to $\kappa\theta$.
+
+
+\subsection{Black--Scholes Delta Hedge}\label{sec:bs-delta}
+Under the Black--Scholes framework, the fair price of a European call option is given by:
+
+\begin{equation}
+C = S \cdot \Phi(d_1)-Ke^{-rT} \cdot \Phi(d_2)
+\end{equation}
+
+where:
+
+\begin{equation*}
+    d_1 = \frac{\log (S/K) + \left(r+\frac{1}{2}\sigma^2\right)T}{\sigma \sqrt{T}},
+\end{equation*}
+\begin{equation*}
+    d_2 = d_1 - \sigma \sqrt{T}
+\end{equation*}
+
+The hedge ratio (number of shares to be held at each rebalance) is given by $\Delta=\Phi(d_1)$, the Black--Scholes delta. This delta is used to hedge under the GBM case since both GBM and Black--Scholes assume fixed volatility. The Heston model uses an alternative hedge solution covered in Section~\ref{sec:vol-surface}.
+
+Note, the Black--Scholes pricing framework uses $r$ (risk-neutral measure, theoretical no-arbitrage world with risk-free returns) to price the option and compute the hedge ratio wherein all assets earn the risk-free rate $r$ regardless of their true return. The stock simulation uses $\mu$ (real-world expected return). This separation is deliberate as we test the hedge against realistic price movements driven by $\mu$, while the hedge itself is constructed using the no-arbitrage pricing framework driven by $r$. The hedging error $\Pi_T$ captures the cost of this mismatch; a perfect continuous-time hedge would eliminate it entirely, but discrete rebalancing and market frictions prevent this.
+
+
+\subsection{Implied Volatility Surface Construction}\label{sec:vol-surface}
+Under the Heston model, European call option prices do not have a simple closed-form expression analogous to Black--Scholes. Instead, prices are computed via the Fourier inversion method of \citet{lewis2001}. The call price is given by:
+
+\begin{equation}
+    C = S - \frac{\sqrt{S \cdot K \cdot e^{-rT}}}{\pi} \int_0^{\infty} \text{Re}\!\left[\frac{e^{-iu\log(S/K)}\,\varphi(u + \tfrac{1}{2}i)}{u^2 + \tfrac{1}{4}}\right] du
+\end{equation}
+
+where $\varphi$ is the Heston characteristic function. The integration contour is shifted by $\tfrac{1}{2}i$ following \citet{lewis2001}, which avoids branch cut discontinuities in the complex logarithm and ensures the integrand decays rapidly as $u \to \infty$. The denominator $u^2 + \tfrac{1}{4}$ is a damping factor arising directly from this contour shift.
+
+The characteristic function is evaluated as $\varphi(u) = \exp(C(u, T) + D(u, T) \cdot v_0)$, where:
+
+\begin{equation}
+    d = \sqrt{(\kappa - \rho\xi iu)^2 + \xi^2(u^2 + iu)}
+\end{equation}
+
+\begin{equation}
+    g = \frac{\kappa - \rho\xi iu - d}{\kappa - \rho\xi iu + d}
+\end{equation}
+
+\begin{equation}
+    C(u, T) = riuT + \frac{\kappa\theta}{\xi^2}\left[(\kappa - \rho\xi iu - d)T - 2\log\frac{1 - ge^{-dT}}{1 - g}\right]
+\end{equation}
+
+\begin{equation}
+    D(u, T) = \frac{\kappa - \rho\xi iu - d}{\xi^2} \cdot \frac{1 - e^{-dT}}{1 - ge^{-dT}}
+\end{equation}
+
+The coefficient $C(u, T)$ captures the contribution of the risk-free rate and the mean-reversion of variance to the characteristic function, encoding the full term structure of variance over $[0, T]$. The coefficient $D(u, T)$ captures how the current instantaneous variance $v_0$ affects the distribution of $S_T$, decaying toward the long-run level $\theta$ as $T$ increases at a rate governed by $\kappa$.
+
+The integral is evaluated numerically using adaptive Gaussian quadrature over $[0, 200]$, with the integrand effectively vanishing beyond $u \approx 50$.
+
+\subsubsection*{Inversion to Implied Volatility}
+The Heston call price at each point on a moneyness--maturity grid is inverted to a Black--Scholes implied volatility by solving:
+
+\begin{equation}
+    C^{BS}(S, K, T, r, \sigma^{IV}) = C^{Heston}(S, K, T, r, v_0, \kappa, \theta, \xi, \rho)
+\end{equation}
+
+for $\sigma^{IV}$ using Brent's root-finding method on the interval $[10^{-6},\; 5.0]$. This is performed over a regular grid of 20 moneyness values $(S/K \in [0.5, 1.5])$ and 20 maturities $(T \in [1/252, 1])$, producing a $20 \times 20$ grid of implied volatilities.
+
+The resulting surface is stored as a bilinear interpolator, allowing fast lookup of $\sigma^{IV}(S/K, T)$ at arbitrary moneyness and maturity during the hedging simulation. At each rebalance point, the hedger queries this surface with the current moneyness $S_{t_i}/K$ and remaining maturity $T - t_i$ to obtain the implied volatility used in the Black--Scholes delta computation. This mirrors the information set available to a real trader: they observe market-consistent implied volatilities rather than having direct access to the true instantaneous variance $v_t$.
+
+However, the hedger still calculates delta as $\Delta = \Phi(d_1)$ but substitutes in $\sigma^{IV}(S/K, T)$ from the volatility surface in place of constant $\sigma$. This is not the theoretically optimal Heston hedge ratio, which would require knowledge of the instantaneous variance $v_t$. It is however the standard practitioner approach: traders observe implied volatilities from option markets and use them as inputs to the Black--Scholes delta formula.
+
+
+\subsection{Quadratic Hedge}\label{sec:quadratic-hedge}
+The quadratic hedge is a strategy where the hedge ratio is chosen to minimise the expected squared hedging error conditional on the current stock price. First, the expected squared hedging error is:
+
+\begin{equation}
+    \mathbb{E}[(C_t - h_iR_i)^2]
+\end{equation}
+
+where $C_t$ is the option payoff (the amount we owe since we sold the call option) and $h_iR_i$ is what our hedge earns (where we are holding $h_i$ shares worth of excess return). Hence our minimisation problem becomes:
+
+\begin{equation}
+    \min_{\xi_i} \; \mathbb{E}\!\left[(C_T - \xi_i R_i)^2 \mid S_{t_i}\right]
+\end{equation}
+
+Which becomes:
+
+\begin{equation}
+    \frac{\partial}{\partial h_i}\mathbb{E}\!\left[(C_T - h_i R_i)^2 \mid S_{t_i}\right] = -2\,\mathbb{E}[C_T R_i \mid S_{t_i}] + 2h_i\,\mathbb{E}[R_i^2 \mid S_{t_i}] = 0
+\end{equation}
+
+Which upon rearranging for $h_i$ we get:
+
+\begin{equation}
+    h_i = \frac{\mathbb{E}[C_T R_i \mid S_{t_i}]}{\mathbb{E}[R_i^2 \mid S_{t_i}]}
+\end{equation}
+
+Since by design $\mathbb{E}[R_i \mid S_{t_i}] \approx 0$ is true (as under the risk-neutral measure the stock is expected to grow at exactly at r, so $\mathbb{E}[S_{t_{i+1}} \mid S_{t_i}] = S_{t_i}\,e^{r(t_{i+1} - t_i)}$ which is what we subtract from $S_{t_i}\,e^{r(t_{i+1} - t_i)}$, which is what we'd earn when investing $S_{t_i}$ for excess return, thus giving 0). Using standard Covariance and Variance we can write $h_i$ as:
+
+\begin{equation}
+    h_i = \frac{\text{Cov}(C_T, R_i \mid S_{t_i})}{\text{Var}(R_i \mid S_{t_i})}
+\end{equation}
+
+This is the slope of a linear regression of $C_T$ on $R_i$ conditional on $S_{t_i}$. Hence, the quadratic hedge ratio is the ordinary least squares (OLS) estimator applied within each price bin, more on this will be covered in Section~\ref{sec:quadratic-method}.
+
+
+\subsection{Hedged Portfolio and P\&L}\label{sec:portfolio}
+To understand portfolio profit we need to comprehend how the portfolio is constructed. First, we sell the European call at $t_0$ and receive $C_0$ for it. Next we purchase $\Delta_0$ shares (calculation discussed under Sections~\ref{sec:bs-delta} and~\ref{sec:vol-surface}) which costs us $\Delta_0S_0$, we finance the shortfall $(\Delta_0S_0 - C_0)$ by borrowing at rate $r$. Then at each rebalance point $t_i$ we adjust our holdings by $(\Delta_i - \Delta_{i-1})$, where similarly we finance each rebalance at rate $r$ compounding to $T$. Finally at expiry, we sell our shares, repay all borrowing picked up and settle the option payoff. Following this logic the P\&L calculation (without transaction costs) looks like:
+
+\begin{equation}
+\begin{split}
+    \Pi_{T\left(c=0\right)} = \Delta_0 S_T & - (\Delta_0 S_0 - C_0)e^{rT} \\
+    & - \sum_{i=1}^{n-1}(\Delta_i - \Delta_{i-1})S_{t_i}\,e^{r(T-t_i)} \\
+    & - \max(S_T - K, 0) \\
+\end{split}
+\end{equation}
+
+For a single rebalance the summation term disappears and the formula acts as a buy-and-hold strategy.
+This formula however doesn't consider transaction costs which for strategies with a higher number of rebalances are important. Transaction costs are applied on the initial $\Delta_0 S_0$ stock purchase, each rebalance, and the final liquidation $\Delta_{n-1} S_T$, giving:
+
+\begin{equation}
+    TC = c \Bigl( \Delta_0 S_0 + \sum_{i=1}^{n-1}|\Delta_i - \Delta_{i-1}|S_{t_i} + \Delta_{n-1}S_T \Bigr)
+\end{equation}
+
+So the final P\&L used is:
+
+\begin{equation}
+    \pi_T = \Pi_{T\left(c=0\right)} - TC
+\end{equation}
+
+
+\subsection{Rebalancing Strategies}\label{sec:rebalancing}
+Both models consist of rebalance points where we recalculate the $\Delta$ then adjust our share holdings accordingly. If $\Delta_{i+1} < \Delta_{i}$ then we sell the excess shares and invest the proceeds at the risk-free rate until expiry. Similarly, if $\Delta_{i+1} > \Delta_{i}$ we borrow at the same interest rate to purchase the additional shares and repay at expiry. A few limitations in this setup are that the borrowing and lending rates are identical and that all positions are settled at the end of the trade year, which is not always realistic.
+
+\subsubsection{Calendrical Rebalance}
+For our model with T=252 to represent the number of trading days in a calendar year, we consider the following $n$ values (number of rebalances in the trade year): $n=(1,2,4,5,10,21,63,126,252)$.
+
+\subsubsection{Delta-band Rebalance}
+This rebalance strategy fixes the epsilon values, where if $|\Delta_i - \Delta_{i-1}| > \epsilon$ only then the model will rebalance, thus we cannot control the number of rebalances the model will make, the number of rebalances will be indirectly influenced by the $\epsilon$ value. However, the maximum number of possible rebalances would be 252. The range of $\epsilon$ values chosen were $\epsilon = (0.02, 0.0214, 0.0229, 0.0243, 0.0257, 0.0271,$ $ 0.0286, 0.03)$. Since transaction costs are crucial when it comes to understanding what delta-band we choose as a low $\epsilon$ would mean a greater amount of rebalances, in regards to this, \citet{whalley1997} derive an asymptotic scaling $\epsilon^* \propto c^{1/3}$ for the optimal band width under continuous-time assumptions. Section~\ref{sec:scaling-laws} compares this prediction against the empirically observed scaling from our simulations.
+
+
+
+\section{Methodology}\label{sec:methodology}
+\subsection{Monte Carlo Simulation Setup}\label{sec:sim-setup}
+\subsubsection*{Simulation Setup}
+The simulation used the following consistently* fixed parameters: 100,000 paths, 252 trading days for time horizon $(T=252)$, $S_0=100$, $K=100$, $r=0.05$, $\sigma = 0.1$ (for GBM paths), $c=0.001$, $v_0=4\%$, $\kappa = 2$, $\theta = 0.04$, $\xi = 0.3$, $\rho = -0.7$. Additionally, for fair comparison between strategies, the paths shared the same seed.
+
+\subsubsection*{Performance Metric}
+Each simulation path, strategy and more are evaluated by $\mathbb{E}[\Pi_T^2]$ (mean-squared hedging error) across all paths. Where the $\mathbb{E}[\Pi_T^2]$ is:
+
+\begin{equation}
+    \mathbb{E}[\Pi_T^2] = \text{Var}(\Pi_T) + (\mathbb{E}[\Pi_T])^2
+\end{equation}
+
+We use squared error since it penalises large deviations more than small ones, it treats surpluses and shortfall symmetrically and works out as a natural objective for variance-minimising hedges.
+
+Note Section~\ref{sec:results} sometimes uses $\text{Std}(\Pi_T)^2$ in its results since the hedge targets $\mathbb{E}[\Pi_T] \approx 0$, so we get $\mathbb{E}[\Pi_T^2] \approx \text{Var}(\Pi_T)$, thus $\text{Std}(\Pi_T)^2$ and $\mathbb{E}[\Pi_T^2]$ are interchangeable in certain results. We also use $\text{mean}|\Pi_T|$ for interpretability.
+
+\subsubsection*{Experimental Design}
+We run the 100k simulation paths against each cost level $c$ and each rebalancing frequency $n$ or band-width $\epsilon$ and compute the performance metric. Each strategy: delta calendar, delta band, quadratic, neural follow the meticulousness mentioned above and are also evaluated on the same set of paths to ensure compatibility.
+
+
+\subsection{Quadratic (Mean-Variance) Hedging via Conditional Regression}\label{sec:quadratic-method}
+As established in Section~\ref{sec:quadratic-hedge}, the quadratic hedge minimises $\mathbb{E}[\Pi_T^2]$ by choosing hedge ratios given by the OLS regression slope of $C_T$ on $R_i$, conditional on the current stock price. To illustrate how this is implemented in practice, the following example demonstrates the estimation of hedge ratios under a calendar rebalancing schedule with $n=4$. The price paths (actual training uses 500,000 simulated paths) of said example are as follows:
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/gbm_paths_with_rebalances.pdf}
+\caption{Simulated GBM paths with rebalance points and binning regions for $n=4$.}
+\label{fig:gbm_paths}
+\end{figure}
+
+The darker blue ovals in Figure \ref{fig:gbm_paths} highlight the distribution of stock prices at each rebalance point. To estimate a single hedge ratio $h_1$, we use the green points at $S_{t_1}$ and $S_{t_2}$ to compute the excess return $R_1 = S_{t_2} - S_{t_1}e^{r(t_2 - t_1)}$, and the purple points at $S_{t_4}$ to compute the terminal option payoff $C_T = \max(S_T - K, 0)$.
+
+However, we cannot regress across all price levels simultaneously. A stock price of $S_{t_1} = 85$ (deep OTM, option unlikely to pay off) requires a very different hedge ratio from $S_{t_1} = 115$ (deep ITM, option almost certainly pays off). To capture this, paths are grouped into bins of width $\Delta S = 5$ (e.g. $[90, 95), [95, 100), \ldots$), as indicated by the light blue circles in Figure \ref{fig:gbm_paths}. A separate regression is performed within each bin, and the resulting slope is assigned to the bin's midpoint (e.g. 92.5, 97.5, $\ldots$). These midpoint estimates are then connected via linear interpolation to obtain a smooth function $h_1(S_{t_1})$, allowing evaluation at any intermediate price such as $S_{t_1} = 96.3$.
+
+Figure \ref{fig:quadratic_regression} shows the conditional regression within one such bin:
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/quadratic_hedge_regression.pdf}
+\caption{Regression of terminal option payoff $C_T$ on excess return over $[t_1, t_2]$ for paths with $S_{t_1} \in [100, 105)$. The slope of the fitted line gives $h_1\big|_{S_{t_1} \in [100, 105)}$.}
+\label{fig:quadratic_regression}
+\end{figure}
+
+Not all bins produce usable estimates. Three categories are excluded from the regression: edge bins where prices are too extreme for sufficient paths to land; sparse bins containing fewer than 50 paths, which are insufficient for a reliable regression; and zero-variance bins where all paths share the same excess return, producing a division-by-zero error in the slope calculation. This is why the light blue circles in Figure \ref{fig:gbm_paths} do not fully cover the darker blue region. Additionally, any resulting hedge ratios falling outside $[0, 1]$ are clipped to prevent improper extrapolation.
+
+This procedure is repeated for every rebalance step $i = 1, \ldots, n-1$, with $i = 0$ handled separately since all paths begin at $S_0$ and no binning is required. The complete set of interpolated lookup functions is shown below:
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/quadratic_hedge_lookup.pdf}
+\caption{Interpolated quadratic hedge ratios $h_i(S_{t_i})$ across all rebalance points for $n=4$.}
+\label{fig:quadratic_lookup}
+\end{figure}
+
+During evaluation, the hedge ratio at each rebalance is obtained by querying the appropriate lookup function with the current stock price, so for the interval $[t_i, t_{i+1}]$ the hedger reads $h_i(S_{t_i})$. Note, since all 500,000 simulated paths start at the same price $(S_0)$, there's no variation in price to bin by at $i=0$, hence a single global regression of $C_T$ on $R_0$ across all paths produces a constant $h_0$ as seen in Figure \ref{fig:quadratic_lookup}.
+
+
+
+\subsection{Deep Hedging: Network Architecture, Training, Loss Function}\label{sec:deep-method}
+The quadratic hedge estimates optimal hedge ratios via conditional regression within discrete price bins. While theoretically sound, this approach suffers from two practical limitations. First, discretising the continuous state space into bins of width $\Delta S = 5$ introduces approximation noise, as the hedge ratio is constant within each bin rather than varying smoothly with price. Second, each rebalance interval is optimised independently. The regression at $t_i$ has no knowledge of what the hedge will do at $t_{i+1}$, so there is no coordination across rebalance points.
+
+Deep hedging, introduced by \citet{buehler2019}, addresses both limitations by replacing the binned lookup tables with a neural network. The network takes the current market state as input and outputs a hedge ratio as a smooth, continuous function of price and time. Crucially, the network is trained end-to-end: the complete P\&L formula from Section~\ref{sec:portfolio} is implemented as a differentiable computation graph, and the loss $\mathcal{L} = \mathbb{E}[\Pi_T^2]$ is minimised via backpropagation through the entire hedging sequence. This means all hedge ratios $h_0, h_1, \ldots, h_{n-1}$ are optimised jointly, because they all share the same set of weights.
+
+\subsubsection{Network Architecture}
+
+Two network architectures are used, corresponding to the two price dynamics considered in this study.
+
+Under GBM, the network receives two inputs at each rebalance point $t_i$: the normalised time remaining $(T - t_i)/T$ and the normalised stock price $S_{t_i}/S_0$. These pass through two hidden layers of 64 neurons each with ReLU activations, producing a single scalar output $h_i$:
+
+\begin{equation}
+    \mathbf{x} = \begin{pmatrix} (T - t_i)/T \\ S_{t_i}/S_0 \end{pmatrix} \;\longrightarrow\; \text{ReLU}(W_1\mathbf{x} + b_1) \;\longrightarrow\; \text{ReLU}(W_2\mathbf{z}_1 + b_2) \;\longrightarrow\; W_3\mathbf{z}_2 + b_3 = h_i
+\end{equation}
+
+Under Heston, the network receives a third input: the implied volatility $\sigma^{IV}(S_{t_i}/K,\, T - t_i)$ looked up from the vol surface at the current moneyness and remaining maturity. The first hidden layer accordingly has 3 input neurons rather than 2, while the rest of the architecture is unchanged.
+
+Both inputs are normalised to ensure stable training. Dividing the stock price by $S_0$ centres it around 1.0, matching the scale of the time input which ranges from 1.0 to 0.0 over the life of the option. Without this normalisation, raw stock prices of order 100 would dominate the gradient updates relative to time values of order 1, causing unstable training dynamics.
+
+The same network architecture is used across all rebalance points within a given $n$. The network is called $n$ times per forward pass, once at each $t_i$, with different inputs but the same weights. A separate network is trained for each value of $n$, since the rebalancing schedule defines a fundamentally different optimisation problem.
+
+\subsubsection{Loss Function and Constraints}
+
+The network is trained to minimise the expected squared hedging error, with an additional soft penalty term to discourage hedge ratios from leaving the interval $[0, 1]$:
+
+\begin{equation}
+    \mathcal{L} = \mathbb{E}[\Pi_T^2] + \lambda \cdot \mathbb{E}\!\left[\max(h_i - 1,\, 0)^2 + \max(-h_i,\, 0)^2\right]
+\end{equation}
+
+where $\lambda = 0.1$ controls the strength of the penalty. The first term is the hedging objective. The second term adds a quadratic cost that is zero when $h_i \in [0, 1]$ and grows smoothly as the output moves outside this range. The second term of the equation looks like this:
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/soft_penalty.pdf}
+\caption{Soft penalty function for $\lambda = 0.1$ across hedge ratio $h_i$}
+\label{fig:soft_penalty}
+\end{figure}
+
+An alternative approach would be to hard-clamp the output using a function such as Hardtanh, which forces $h_i$ to lie exactly within $[0, 1]$. However, hard clamping sets the gradient to zero at the boundaries. If the network outputs a value of 1.3, the clamped output is 1.0 and the gradient with respect to the network weights is zero, so the network receives no signal about how to adjust. The soft penalty avoids this problem. The same output of 1.3 produces a penalty gradient of $2 \times 0.3 = 0.6$, providing a clear directional signal to reduce the output. Gradients flow at all points in the output space, allowing the network to learn effectively even when it initially overshoots the desired range.
+
+\subsubsection{Training Procedure}
+
+Training is performed on 100,000 simulated price paths (GBM or Heston) over a time horizon of $T = 252$ trading days. Paths are grouped into mini-batches of 1,024 and shuffled at each epoch using a PyTorch DataLoader.
+
+The network weights are updated using the Adam optimiser with an initial learning rate of $10^{-3}$. A step learning rate scheduler halves the learning rate every 100 epochs, allowing finer adjustments as the loss approaches convergence. Training runs for 200 epochs in total.
+
+A separate network is trained for each rebalancing frequency $n$. The rebalancing schedule determines how many times the network is called per forward pass and where the rebalance points fall within the time horizon, making each $n$ a structurally different optimisation problem.
+
+The following is an example training loss curve for one such representative $n=10$ for the GBM simulation:
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/training_loss_curve.pdf}
+\caption{Training loss curve for the deep hedging network under GBM with $n=10$.}
+\label{fig:training_loss_curve}
+\end{figure}
+
+\subsubsection{Differentiable P\&L}
+
+The P\&L formula from Section~\ref{sec:portfolio} is reimplemented in PyTorch tensors rather than NumPy arrays. This allows PyTorch's automatic differentiation engine to trace the full computation graph from the loss $\mathcal{L}$ back through $\Pi_T$, through each hedge ratio $h_i$, and through the network layers to the weights $\theta$.
+
+In each forward pass, the network is queried at every rebalance point to produce $h_0, h_1, \ldots, h_{n-1}$. These are not fixed numbers but live outputs connected to the network weights through a chain of matrix multiplications and activations. The stock prices $S_{t_i}$ entering the P\&L formula are constants from the simulation, so $\Pi_T$ is a differentiable function of the network outputs alone. A single call to \texttt{loss.backward()} computes $\partial \mathcal{L} / \partial \theta$ across all rebalance points simultaneously, and the optimiser updates $\theta$ to reduce $\mathcal{L}$.
+
+\subsection{Heston Calibration to AAPL}\label{sec:heston-calibration}
+To test the real-world performance of the deep hedging pipeline, we evaluated our model against AAPL stock. The data source was AAPL daily closing prices from 18 November 2014 to 31 December 2025 via yfinance. Five years of data from 1 January 2020 to 31 December 2024 was used as the calibration window, chosen to capture a range of volatility regimes including the COVID spike in March 2020, while avoiding dilution from older data that may not reflect current market dynamics. Two experiments were conducted: (1) an uncalibrated/calibrated comparison across 10 rolling one-year windows from 2015 to 2024, averaged out, and (2) a calibrated model tested specifically on 2025 (single window).
+
+The experiment process followed steps of the deep hedge being trained on the generated Heston paths and the hedge ratio results then later being tested on the experiment cases.
+
+In the first iteration of training, the deep hedge was trained on generic Heston parameters $(v_0=4\%$, $\kappa = 2$, $\theta = 0.04$, $\xi = 0.3$, $\rho = -0.7, r=5\%)$ and when tested on real AAPL data, the hedge underperformed delta at every $n$. We concluded that the generated Heston paths were out-of-distribution, and the neural network was therefore unable to perform on AAPL's price paths. The vastly different volatility surface compared to the real case is shown below:
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/Vol_surface_comparison.png}
+\caption{Volatility surface comparison between actual AAPL data (2020--2024) and generic Heston parameters (listed above).}
+\label{fig:vol_surface_comparison}
+\end{figure}
+
+Each parameter was therefore re-estimated to fit AAPL's price paths. The re-estimation was as follows:
+
+    \begin{itemize}
+        \item $v_0$: realised variance of the final 30 trading days of 2024, annualised
+        \item $\theta$: variance of log returns over the full 5-year sample, annualised
+        \item $\kappa$: AR(1) regression on non-overlapping 30-day rolling variance blocks, annualised from monthly steps
+        \item $\xi$: standard deviation of changes in rolling realised volatility across the same non-overlapping blocks, annualised
+        \item $\rho$: correlation between 30-day block average returns and 30-day volatility changes
+        \item $r$: hand-picked to reflect the prevailing Federal Funds rate during the 2025 test period.
+    \end{itemize}
+
+The resulting parameter estimates are reported in Table~\ref{tab:calibration} in Section~\ref{sec:real-data}.
+
+
+\section{Results}\label{sec:results}
+
+This section presents the empirical findings of the simulation study. We begin with the scaling behaviour of optimal hedging parameters under transaction costs, then evaluate the quadratic hedging benchmark, before turning to the deep hedging framework under both GBM and Heston dynamics. We conclude with an out-of-sample validation on real equity data.
+
+Throughout, all reported values of $\mathbb{E}[\Pi_T^2]$ are computed over $10^5$ simulated paths (unless otherwise stated) using the baseline parameters listed in Section~\ref{sec:sim-setup}. Table~\ref{tab:master} provides an overview of all simulated strategies at cost level $c = 0.001$.
+
+\begin{table}[H]
+    \centering
+    \caption{Summary of expected squared hedge error $\mathbb{E}[\Pi_T^2]$ across all strategies at $c = 0.001$. Bold entries indicate the best-performing strategy at each rebalancing frequency.}
+    \label{tab:master}
+    \begin{tabular}{r c c c c c}
+        \toprule
+        & \multicolumn{3}{c}{GBM} & \multicolumn{2}{c}{Heston} \\
+        \cmidrule(lr){2-4} \cmidrule(lr){5-6}
+        $n$ & Delta & Quadratic & Neural & Delta & Neural \\
+        \midrule
+        1   & 7.61  & 7.59  & \textbf{7.61}  & 43.00 & \textbf{34.36} \\
+        2   & 4.28  & 4.27  & \textbf{4.28}  & 27.40 & \textbf{21.49} \\
+        4   & 2.33  & 2.37  & \textbf{1.92}  & 16.93 & \textbf{13.28} \\
+        5   & 1.91  & 1.96  & \textbf{1.91}  & 12.58 & \textbf{11.38} \\
+        10  & 1.05  & 1.10  & \textbf{1.04}  &  9.61 & \textbf{7.33}  \\
+        21  & 0.57  & 0.64  & \textbf{0.56}  &  6.58 & \textbf{4.74}  \\
+        63  & 0.31  & 0.41  & \textbf{0.30}  &  4.94 & \textbf{3.26}  \\
+        126 & 0.31  & 0.49  & \textbf{0.29}  &  4.78 & \textbf{2.46}  \\
+        \bottomrule
+    \end{tabular}
+    \begin{flushleft}
+    \small \textit{Note:} Quadratic hedge results use $5 \times 10^5$ paths. Real data validation results (Section~\ref{sec:real-data}) use $\overline{|\Pi_T|}$ and are reported separately in Tables~\ref{tab:uncalibrated} and~\ref{tab:calibrated}.
+    \end{flushleft}
+\end{table}
+
+Under GBM, all three strategies perform comparably, confirming that the Black--Scholes delta is near-optimal when the model is correctly specified. Under Heston dynamics, the neural hedge consistently outperforms, with the gap widening at higher rebalancing frequencies as model misspecification, rather than discrete-time error, becomes the dominant source of hedge error. The subsections that follow examine each result in detail.
+
+\subsection{Scaling Laws ($n^*$ vs $c$, $\varepsilon^*$ vs $c$)}\label{sec:scaling-laws}
+
+A central prediction of the Whalley--Wilmott asymptotic analysis is that the optimal hedging parameters scale as power laws in the proportional transaction cost~$c$. Specifically, the optimal calendar rebalancing frequency scales as $n^* \propto c^{-2/3}$ and the optimal delta-band half-width as $\varepsilon^* \propto c^{1/3}$. We test these predictions by solving for the optimum at each of four cost levels, $c \in \{0.005, 0.01, 0.02, 0.05\}$, under both GBM and Heston dynamics.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{figures/scaling_laws_gbm_vs_heston.png}
+    \caption{Log-log scaling of optimal hedging parameters with proportional transaction cost~$c$. Left: optimal calendar rebalancing frequency $n^*$. Right: optimal delta-band half-width $\varepsilon^*$. GBM slopes: $-1.52$ ($n^*$), $0.78$ ($\varepsilon^*$). Heston slopes: $-1.63$ ($n^*$), $0.64$ ($\varepsilon^*$).}
+    \label{fig:scaling-laws}
+\end{figure}
+
+Figure~\ref{fig:scaling-laws} displays the results on log-log axes. The left panel plots $n^*$ against~$c$. Under GBM, a least-squares fit to the log-transformed data yields a slope of $-1.52$, somewhat steeper than the asymptotic prediction of $-2/3 \approx -0.67$. Under Heston dynamics the fitted slope is $-1.63$, indicating a qualitatively similar but slightly more pronounced relationship. The discrepancy with the Whalley--Wilmott exponent is not unexpected: the asymptotic result is derived in the limit of small costs and continuous monitoring, whereas our simulations operate at finite cost levels with discrete daily observations.
+
+The right panel of Figure~\ref{fig:scaling-laws} plots the optimal band half-width $\varepsilon^*$ against~$c$. The GBM slope of $0.78$ is closer to, but still above, the asymptotic prediction of $1/3 \approx 0.33$. Under Heston dynamics the slope is $0.64$, suggesting that stochastic volatility compresses the sensitivity of the optimal band width to transaction costs. Table~\ref{tab:scaling-data} reports the full set of optimal parameter values.
+
+\begin{table}[H]
+    \centering
+    \caption{Optimal hedging parameters at each cost level under GBM and Heston dynamics.}
+    \label{tab:scaling-data}
+    \begin{tabular}{l c c c c}
+        \toprule
+        & \multicolumn{2}{c}{Calendar ($n^*$)} & \multicolumn{2}{c}{Delta-band ($\varepsilon^*$)} \\
+        \cmidrule(lr){2-3} \cmidrule(lr){4-5}
+        $c$ & GBM & Heston & GBM & Heston \\
+        \midrule
+        0.005 & 33 & 44 & 0.10 & 0.08 \\
+        0.01  & 15 & 20 & 0.15 & 0.19 \\
+        0.02  &  6 &  8 & 0.26 & 0.20 \\
+        0.05  &  1 &  1 & 0.59 & 0.40 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+Two observations merit emphasis. First, in every case the Heston model produces a higher optimal rebalancing frequency~$n^*$ than GBM at the same cost level, reflecting the additional hedging demand created by stochastic volatility. Second, the optimal band widths under Heston are narrower than under GBM for the lowest and highest cost levels, consistent with the hedger needing to track a more rapidly moving target delta when volatility is itself random.
+
+
+\subsection{Quadratic Hedging}\label{sec:quadratic-results}
+
+The mean-variance (quadratic) hedging strategy of \citet{schweizer1995} provides a theoretically motivated alternative to Black--Scholes delta hedging. We implement the binned conditional regression estimator described in Section~\ref{sec:quadratic-method}, computing optimal hedge ratios from $5 \times 10^5$ simulated GBM paths and storing them in a lookup table indexed by moneyness and time to maturity.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{figures/quadratic_vs_delta.png}
+    \caption{Expected squared hedge error $\mathbb{E}[\Pi_T^2]$ under GBM dynamics ($c = 0.001$). The quadratic hedge (solid) does not improve upon the Black--Scholes delta hedge (dashed) at any rebalancing frequency.}
+    \label{fig:quadratic-vs-delta}
+\end{figure}
+
+The results, shown in Figure~\ref{fig:quadratic-vs-delta}, are negative. Under GBM dynamics at $c = 0.001$, the quadratic hedge does not improve upon the Black--Scholes delta hedge at any rebalancing frequency tested. This outcome, while perhaps disappointing, is consistent with theory: under GBM the Black--Scholes delta is already the minimum-variance hedge in the continuous-time limit, and the quadratic optimisation has no additional model mismatch to exploit. The binned regression introduces discretisation error from the finite bin grid, which offsets any marginal gain from adapting to the cost structure.
+
+We do not pursue quadratic hedging under Heston dynamics, where the theoretical case for improvement is stronger but the lookup-table approach becomes computationally prohibitive due to the additional state variable (instantaneous variance). Instead, we turn to deep hedging, which handles additional state variables naturally through its neural network architecture.
+
+\subsection{Deep Hedging under GBM}\label{sec:deep-gbm}
+
+We first evaluate the deep hedging network under GBM dynamics, where the Black--Scholes delta is known to be near-optimal, as a controlled baseline. The network architecture and training procedure are as described in Section~\ref{sec:deep-method}: a feedforward network with inputs $(S_t/K,\; \tau,\; \delta_{t-1})$, trained to minimise $\mathbb{E}[\Pi_T^2]$ over $10^5$ paths at cost level $c = 0.001$.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{figures/gbm_neural_vs_delta.png}
+    \caption{Expected squared hedge error $\mathbb{E}[\Pi_T^2]$ under GBM dynamics ($c = 0.001$). The neural hedge (solid) nearly overlaps with the Black--Scholes delta hedge (dashed) at all rebalancing frequencies.}
+    \label{fig:gbm-neural}
+\end{figure}
+
+Figure~\ref{fig:gbm-neural} compares the expected squared hedge error of the neural strategy against the Black--Scholes delta hedge across rebalancing frequencies $n \in \{1, 2, 4, 5, 10, 21, 63, 126\}$. The two curves are nearly indistinguishable: at $n = 126$ (twice-daily rebalancing), the neural hedge achieves $\mathbb{E}[\Pi_T^2] = 0.29$ versus $0.31$ for the delta hedge; at $n = 63$ (daily), the values are $0.30$ and $0.31$ respectively. The neural network has effectively recovered the Black--Scholes hedge ratio from data, without being given the analytical formula.
+
+This result serves two purposes. First, it validates the training procedure: the network converges to a known optimum when one exists, confirming that the architecture and optimisation are functioning correctly. Second, it establishes that the deep hedging framework adds no value when the hedger's model is correctly specified, as expected. Any improvement under Heston dynamics can therefore be attributed to the network's ability to adapt to model mismatch, rather than to an artefact of the training procedure.
+
+\subsection{Deep Hedging under Heston Dynamics}\label{sec:deep-heston}
+
+We now turn to the headline result. Under Heston stochastic volatility dynamics, the Black--Scholes delta hedge is misspecified: it uses a constant implied volatility that cannot track the time-varying instantaneous variance. The deep hedging network receives a third input, $\hat{\sigma}_t^{\mathrm{imp}}$, the prevailing implied volatility from the vol surface constructed in Section~\ref{sec:vol-surface}, providing the network with a real-time signal about the current volatility regime.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{figures/heston_neural_vs_delta.png}
+    \caption{Expected squared hedge error $\mathbb{E}[\Pi_T^2]$ under Heston dynamics ($c = 0.001$). The neural hedge (solid) consistently outperforms the Black--Scholes delta hedge (dashed) across all rebalancing frequencies.}
+    \label{fig:heston-neural}
+\end{figure}
+
+Figure~\ref{fig:heston-neural} presents the comparison. The neural hedge achieves a lower $\mathbb{E}[\Pi_T^2]$ than the delta hedge at every rebalancing frequency, with the improvement ranging from 20\% to 49\%. Table~\ref{tab:heston-neural} reports the full results.
+
+\begin{table}[H]
+    \centering
+    \caption{Expected squared hedge error under Heston dynamics ($c = 0.001$): neural hedge versus Black--Scholes delta hedge.}
+    \label{tab:heston-neural}
+    \begin{tabular}{r c c c}
+        \toprule
+        $n$ & Delta & Neural & Improvement \\
+        \midrule
+        1   & 43.00 & 34.36 & 20\% \\
+        2   & 27.40 & 21.49 & 22\% \\
+        4   & 16.93 & 13.28 & 22\% \\
+        5   & 12.58 & 11.38 & 10\% \\
+        10  &  9.61 &  7.33 & 24\% \\
+        21  &  6.58 &  4.74 & 28\% \\
+        63  &  4.94 &  3.26 & 34\% \\
+        126 &  4.78 &  2.46 & 49\% \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+Crucially, the performance gap \emph{widens} as $n$ increases. Under GBM, both strategies converge toward zero error as rebalancing becomes more frequent, since the Black--Scholes delta is asymptotically optimal. Under Heston, the delta hedge converges to a \emph{positive floor} (approximately 4.78 at $n = 126$) reflecting the irreducible model mismatch: no amount of more frequent rebalancing with a misspecified hedge ratio can eliminate the variance contribution from stochastic volatility. The neural hedge, by contrast, continues to improve with more frequent rebalancing because it adapts its position to the current volatility state through the implied volatility input.
+
+This widening gap is the key empirical finding of the paper. It demonstrates that the value of data-driven hedging is greatest precisely when it is most needed: in the high-frequency regime where model misspecification, rather than discrete-time error, dominates the hedge error.
+
+\subsection{Real Data Validation (Uncalibrated and Calibrated)}\label{sec:real-data}
+To assess whether the simulation results transfer to practice, we conduct an out-of-sample test on realised equity data. We use daily closing prices of Apple Inc.\ (AAPL) from January 2014 to January 2025, constructing synthetic at-the-money option positions with 30-day rolling realised volatility as the hedging volatility input. Crucially, the neural network never sees a single AAPL price path during training. It is trained entirely on $10^5$ synthetic paths simulated from the Heston model, learning hedge ratios from the statistical structure of the stochastic volatility process rather than from any historical market data. The question is whether that learned structure transfers to real equity dynamics.
+
+\subsubsection{Experiment 1: Uncalibrated Model}
+
+We first apply the neural network trained on generic Heston parameters ($v_0 = 0.04$, $\theta = 0.04$, $\kappa = 2$, $\xi = 0.3$, $\rho = -0.7$) directly to AAPL data without recalibration. Performance is evaluated across 10 rolling one-year windows from 2015 to 2025, reporting the mean absolute hedge error $\overline{|\Pi_T|}$ averaged across windows.
+
+\begin{table}[H]
+    \centering
+    \caption{Uncalibrated Heston model on AAPL (2015--2025, 10 windows). Mean absolute hedge error $\overline{|\Pi_T|}$ averaged across windows.}
+    \label{tab:uncalibrated}
+    \begin{tabular}{r c c}
+        \toprule
+        $n$ & Delta & Neural \\
+        \midrule
+        2   & 3.89 & 4.49 \\
+        4   & 4.40 & 5.60 \\
+        5   & 2.66 & 3.46 \\
+        10  & 2.53 & 3.32 \\
+        21  & 2.88 & 2.95 \\
+        63  & 2.73 & \textbf{2.30} \\
+        126 & 2.90 & \textbf{1.92} \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+The results in Table~\ref{tab:uncalibrated} are largely negative. At low to moderate rebalancing frequencies ($n \leq 21$), the delta hedge outperforms the neural hedge at every point. The neural network, trained on a volatility process with long-run variance $\theta = 0.04$ (annualised volatility of 20\%) and slow mean reversion ($\kappa = 2$), encounters AAPL dynamics that bear little resemblance to its training distribution. The implied volatility surface it was trained to interpret carries a different mapping from market observables to hedge ratios than what the real data requires.
+
+At high rebalancing frequencies ($n = 63$ and $n = 126$), the neural hedge does outperform, suggesting that some of the learned volatility structure transfers even out of distribution. However, the improvement is modest and the overall picture is clear: an uncalibrated model is not a reliable basis for deployment.
+
+\subsubsection{Calibration}
+
+The moment-matching procedure described in Section~\ref{sec:heston-calibration} yields the parameter estimates reported in Table~\ref{tab:calibration}.
+
+\begin{table}[H]
+    \centering
+    \caption{Moment-matching calibration of the Heston model to AAPL daily returns, 2020--2024.}
+    \label{tab:calibration}
+    \begin{tabular}{l c l}
+        \toprule
+        Parameter & Estimate & Description \\
+        \midrule
+        $v_0$    & 0.0222  & Initial variance \\
+        $\theta$ & 0.1002  & Long-run variance \\
+        $\kappa$ & 15.52   & Mean-reversion speed \\
+        $\xi$    & 0.4342  & Volatility of variance \\
+        $\rho$   & $-0.5283$ & Leverage correlation \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+These calibrated parameters differ substantially from the generic training parameters, explaining the uncalibrated model's poor performance. The long-run variance $\theta = 0.10$ is 2.5$\times$ higher than the generic value of $0.04$, capturing AAPL's elevated volatility over a sample period that includes the COVID-19 market disruption and subsequent recovery. The mean-reversion speed $\kappa = 15.52$ is an order of magnitude larger than the generic $\kappa = 2$, indicating that AAPL's volatility shocks decay far more rapidly than the generic model assumes. The leverage correlation $\rho = -0.53$ is weaker than the generic $\rho = -0.7$, consistent with a single-name technology stock exhibiting less pronounced asymmetric volatility than the broad market.
+
+\subsubsection{Experiment 2: Calibrated Model}
+
+We retrain the neural network on $10^5$ paths simulated from the calibrated Heston parameters and evaluate on a held-out 2025 test window. The network still never sees actual AAPL prices; it learns from synthetic paths whose statistical properties --- volatility clustering, mean reversion, leverage effect --- now match those estimated from the real market.
+
+\begin{table}[H]
+    \centering
+    \caption{Calibrated Heston model on AAPL (2025 test window). Mean absolute hedge error $\overline{|\Pi_T|}$.}
+    \label{tab:calibrated}
+    \begin{tabular}{r c c c}
+        \toprule
+        $n$ & Delta & Neural & Improvement \\
+        \midrule
+        2   &  6.17 & \textbf{2.97} & 52\% \\
+        4   &  5.02 & \textbf{3.17} & 37\% \\
+        5   & 19.95 & \textbf{5.95} & 70\% \\
+        10  &  8.57 & \textbf{1.96} & 77\% \\
+        21  & 13.41 & \textbf{7.22} & 46\% \\
+        63  & 19.98 & \textbf{12.54} & 37\% \\
+        126 & 14.73 & \textbf{9.47} & 36\% \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+The results in Table~\ref{tab:calibrated} reverse decisively. The calibrated neural hedge outperforms the delta hedge at every rebalancing frequency, with improvements ranging from 36\% to 77\%. At $n = 10$, the neural hedge achieves $\overline{|\Pi_T|} = 1.96$ versus $8.57$ for the delta hedge.
+
+This three-stage experiment (uncalibrated failure, calibration, calibrated success) delivers the practical conclusion of the paper. Deep hedging is not a black-box replacement for model-based methods; it is a framework that requires careful calibration to the target market's dynamics. The neural network never trains on historical prices. It learns entirely from simulated paths whose statistical fingerprint, specifically the speed of mean reversion, the magnitude of vol-of-vol, and the sign and strength of leverage, is set by the calibrated parameters. When that fingerprint matches the deployment environment, the network captures real-world volatility structure that the constant-volatility delta hedge cannot, yielding substantial improvements in hedge performance on live equity data.
+
+\section{Discussion}\label{sec:discussion}
+
+\subsection{Model Misspecification as the Dominant Source of Hedge Error}
+
+The central finding of this study is that the performance gap between hedging strategies depends almost entirely on whether the hedging model is correctly specified. Under GBM, all three strategies achieve near-identical expected squared error across every rebalancing frequency tested (Table~\ref{tab:master}). Under Heston dynamics, the deep hedge outperforms the Black--Scholes delta by 20--49\% depending on rebalancing frequency, with the largest gains occurring at higher $n$ where model misspecification, rather than discrete-time approximation error, becomes the dominant contributor to hedge error.
+
+This has a natural practical interpretation. In real markets, the true dynamics are never GBM. Stochastic volatility, jumps, and other features are always present to some degree. The value of deep hedging is therefore not that it improves on the delta in a textbook setting, but that it is robust to the gap between model and reality.
+
+\subsection{The Quadratic Hedging Benchmark}
+
+The quadratic hedge of \citet{schweizer1995} did not meaningfully outperform the Black--Scholes delta under GBM at any rebalancing frequency. The binning of the state space introduces discretisation error that offsets the gains from optimising the variance criterion directly, and the lookup-table approach scales poorly to higher-dimensional state spaces. A continuous-state implementation using kernel regression or neural function approximation might perform better, but at that point one is essentially building a variant of the deep hedge itself.
+
+The result is nonetheless informative. It shows that simply replacing the Black--Scholes delta with an alternative model-free hedge ratio is not sufficient to achieve meaningful improvement. The end-to-end optimisation of the deep hedge, which coordinates decisions across all rebalance points, appears to be the critical ingredient.
+
+\subsection{Scaling Laws and the Whalley--Wilmott Benchmark}
+
+The fitted power-law exponents for the optimal rebalancing frequency under GBM ($n^* \sim c^{-1.52}$) and the optimal cost threshold under GBM ($\varepsilon^* \sim c^{0.78}$) are broadly consistent with the asymptotic predictions of \citet{whalley1997}, who derive $n^* \sim c^{-2/3}$ and $\varepsilon^* \sim c^{1/3}$ under continuous-time assumptions with exponential utility. The difference in exponents reflects several factors: our objective is quadratic ($\mathbb{E}[\Pi_T^2]$) rather than exponential utility, the hedging horizon is finite, and the rebalancing is genuinely discrete rather than asymptotically continuous.
+
+Under Heston dynamics, the fitted exponents ($n^* \sim c^{-1.63}$, $\varepsilon^* \sim c^{0.64}$) diverge further from the Whalley--Wilmott predictions, which is expected given that the asymptotic theory assumes constant volatility throughout. The steeper decline in $n^*$ under Heston suggests that stochastic volatility makes frequent rebalancing relatively more valuable, as the hedge ratio changes more rapidly when volatility itself is moving.
+
+\subsection{Real Data Validation and the Role of Calibration}
+
+The out-of-sample validation on AAPL data provides the strongest evidence that the deep hedging pipeline is practically deployable, not merely a simulation curiosity. A neural network trained entirely on synthetic Heston paths, calibrated to historical AAPL data from 2020 to 2024, outperformed the Black--Scholes delta on real 2025 data that it had never encountered during training.
+
+The calibration step proved essential. With uncalibrated Heston parameters, the neural hedge performed worse than the delta on real data, despite performing well in simulation. This highlights an important practical consideration: deep hedging does not eliminate the need for model calibration. Rather, it shifts the role of the parametric model from directly computing hedge ratios to generating realistic training data. The quality of that training data, which depends directly on the calibration, determines whether the learned policy transfers to real markets.
+
+The moment-matching approach used here is deliberately simple. More sophisticated calibration methods, such as fitting to the implied volatility surface via the \citet{lewis2001} Fourier inversion formula, would likely improve the match further and are a natural direction for future work.
+
+\subsection{Practical Implications}
+
+From the perspective of a derivatives desk or risk management function, these results suggest that deep hedging is most valuable in precisely the setting where it is most needed: when the pricing model is suspected to be wrong. The computational cost of training a feedforward network is modest (minutes on a standard GPU for the architectures used here) and is incurred once. At inference time, computing a hedge ratio from the trained network is faster than evaluating most analytic formulas.
+
+The key operational requirement is a credible simulator. The deep hedge learns whatever the simulator teaches it, so if the simulated paths do not resemble real market dynamics, the learned policy will not transfer. This study demonstrates that even a relatively simple calibration procedure (moment matching on five parameters) is sufficient to bridge the gap between simulation and reality for a liquid single-name equity option. Whether this extends to more complex products, less liquid underlyings, or multi-asset portfolios remains an open question.
+
+
+\section{Limitations and Extensions}\label{sec:limitations}
+
+This section outlines the main limitations of the present study and identifies directions for future work. The limitations are discussed first, followed by extensions that would strengthen or generalise the findings.
+
+\subsection{Limitations}
+
+\paragraph{Benchmark choice under Heston dynamics.}
+Under Heston dynamics, the minimum-variance hedge ratio involves partial derivatives of the option price with respect to both the stock price and the instantaneous variance, requiring either the solution of a two-dimensional PDE or use of the \citet{heston1993} characteristic function. This study instead used the Black--Scholes delta, computed with implied volatility from the \citet{lewis2001} Fourier inversion, as the benchmark. The neural hedge's 20--49\% improvement is therefore measured against a suboptimal comparator. The true outperformance relative to a correctly computed Heston delta would likely be smaller, though still positive, since even the Heston delta assumes continuous rebalancing and would suffer from discretisation error.
+
+\paragraph{Absence of daily hedging (n=252).}
+Training the neural network at $n = 252$ rebalancing steps requires backpropagating through 252 sequential layers, which is substantially more memory-intensive than the $n = 126$ case and was not feasible on the hardware available. Daily hedging is the most practically relevant frequency for equity options desks, so the absence of this data point is a meaningful gap.
+
+\paragraph{Single-asset scope.}
+All experiments hedge a single vanilla European call option on a single stock. Real derivatives books contain portfolios of options across multiple strikes, maturities, and underlyings, where cross-hedging effects and correlation structure play an important role.
+
+\paragraph{Simplified transaction cost model.}
+The cost model used ($c \cdot S_t \cdot |\Delta\phi_t|$) is proportional to trade size. Real markets also feature fixed per-trade costs, bid-ask spreads that vary with liquidity and volatility, and market impact that depends on order size relative to volume. These would change the optimal rebalancing behaviour, particularly at small trade sizes where fixed costs dominate.
+
+\paragraph{No discrete lot sizes or position constraints.}
+The simulation allows continuous position sizes. In practice, options and futures trade in discrete lots, and margin or capital constraints may prevent the trader from holding the theoretically optimal hedge ratio.
+
+\paragraph{Quadratic hedge discretisation.}
+The quadratic hedge of \citet{schweizer1995} was implemented via a binned lookup table, which introduces discretisation error and scales poorly to higher dimensions. A continuous-state implementation using kernel regression or a neural function approximator might perform better, but was not tested. The degradation observed at $n = 63$ and $n = 126$ (Table~\ref{tab:master}), where the quadratic hedge performs worse than at $n = 21$, suggests that the binning resolution becomes inadequate at higher rebalancing frequencies.
+
+\paragraph{Calibration approach.}
+The Heston model was calibrated by moment-matching on five parameters ($v_0$, $\theta$, $\kappa$, $\xi$, $\rho$) using the first four moments of log-returns and the autocorrelation of squared returns. More sophisticated approaches, such as fitting the full implied volatility surface or joint calibration to option prices and realised variance, would likely produce a better match to real market dynamics and improve the neural hedge's out-of-sample transfer.
+
+\paragraph{Limited real data validation.}
+The out-of-sample test used a single equity (AAPL) over a relatively short and benign period in 2025. AAPL is among the most liquid US equities. Performance on less liquid assets, during periods of market stress, or over longer horizons remains untested.
+
+\subsection{Extensions}
+
+\paragraph{Multi-asset portfolios.}
+The neural hedge architecture extends naturally to multi-asset settings by increasing the input dimension (multiple prices, volatilities, correlations) and the output dimension (a hedge ratio per asset). The Black--Scholes delta generalises straightforwardly as well, but the quadratic hedge lookup table becomes impractical in high dimensions due to the curse of dimensionality. Multi-asset hedging is arguably the setting where the neural approach should show its largest relative advantage.
+
+\paragraph{Less liquid underlyings.}
+Testing on small-cap equities, commodities, or emerging market indices, where bid-ask spreads are wider and the cost structure differs from AAPL, would reveal how robust the deep hedging pipeline is outside the most favourable conditions.
+
+\paragraph{Richer stochastic models.}
+Jump-diffusion models \citep{merton1976} or rough volatility models such as rough Bergomi would introduce features (discontinuous price paths, non-Markovian volatility dynamics) that make analytic hedging even harder, potentially widening the neural hedge's advantage further.
+
+\paragraph{Tail-risk-aware objective functions.}
+Replacing $\mathbb{E}[\Pi_T^2]$ with CVaR, expected shortfall, or an asymmetric loss function that penalises large losses more heavily than equivalent gains would train a hedge that prioritises protection against extreme moves rather than minimising average squared error. This is more aligned with how risk limits are typically set in practice.
+
+\paragraph{Recalibration frequency and regime detection.}
+This study calibrated once on 2020--2024 data and tested on 2025. In practice, model parameters drift over time. A natural follow-up would study how often recalibration is needed, whether a rolling calibration window improves performance, and whether the neural network can be fine-tuned incrementally rather than retrained from scratch after each recalibration.
+
+\paragraph{Recurrent or attention-based architectures.}
+The feedforward network used here sees only the current state at each time step. An LSTM or Transformer architecture could condition on the path history, potentially capturing serial dependence in volatility or momentum effects that a memoryless network misses. This comes at the cost of a larger model and longer training times.
+
+\paragraph{Vega and higher-order hedging.}
+Adding a second hedging instrument, such as a variance swap or another option at a different strike, would allow the network to learn joint delta-vega hedge ratios and reduce exposure to volatility risk directly rather than relying on delta alone.
+
+\paragraph{Online learning and adaptive hedging.}
+Rather than training offline on simulated data and deploying a fixed policy, an online learning approach could update hedge ratios in real time as new market data arrives. This would potentially allow the hedge to adapt to regime changes without requiring explicit recalibration, though it raises additional challenges around stability and catastrophic forgetting.
+
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

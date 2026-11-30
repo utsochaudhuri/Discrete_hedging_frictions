@@ -29,7 +29,7 @@ print(f"Delta-band eps* vs c -- GBM slope: {gbm_db_slope:.4f}, Heston slope: {he
 
 # Two-panel figure: n* vs c (left), eps* vs c (right)
 fig, axes = plt.subplots(1, 2, figsize=(14, 6))
-fig.suptitle('Scaling Laws: GBM vs Heston', fontsize=14)
+fig.suptitle('Scaling Laws (Log-Log): GBM vs Heston', fontsize=14)
 
 # left panel — calendar rebalancing
 ax = axes[0]
@@ -41,6 +41,19 @@ ax.set_title('Calendar: n* vs c')
 ax.set_xticks(c_values)
 ax.set_xticklabels([str(v) for v in c_values])
 ax.xaxis.set_minor_formatter(mticker.NullFormatter())
+all_n = sorted(set(n_star_gbm + n_star_heston))
+ax.set_yticks(all_n)
+ax.set_yticklabels([str(v) for v in all_n])
+ax.yaxis.set_minor_formatter(mticker.NullFormatter())
+# Data labels — offset dynamically to avoid overlap
+for i, (x, yg, yh) in enumerate(zip(c_values, n_star_gbm, n_star_heston)):
+    gap = abs(np.log(yh) - np.log(yg))  # log-space distance
+    if gap < 0.35:  # points are close on log scale
+        ax.annotate(str(yg), (x, yg), textcoords="offset points", xytext=(0, -16), ha='center', fontsize=8, color='blue')
+        ax.annotate(str(yh), (x, yh), textcoords="offset points", xytext=(0, 10), ha='center', fontsize=8, color='red')
+    else:
+        ax.annotate(str(yg), (x, yg), textcoords="offset points", xytext=(0, 8), ha='center', fontsize=8, color='blue')
+        ax.annotate(str(yh), (x, yh), textcoords="offset points", xytext=(0, 8), ha='center', fontsize=8, color='red')
 ax.legend()
 ax.grid(True, which='both', alpha=0.3)
 
@@ -54,9 +67,18 @@ ax.set_title('Delta-band: eps* vs c')
 ax.set_xticks(c_values)
 ax.set_xticklabels([str(v) for v in c_values])
 ax.xaxis.set_minor_formatter(mticker.NullFormatter())
+all_ep = sorted(set(ep_star_gbm + ep_star_heston))
+ax.set_yticks(all_ep)
+ax.set_yticklabels([f'{v:.2f}' for v in all_ep])
+ax.yaxis.set_minor_formatter(mticker.NullFormatter())
+for x, y in zip(c_values, ep_star_gbm):
+    ax.annotate(f'{y:.2f}', (x, y), textcoords="offset points", xytext=(0, 8), ha='center', fontsize=8, color='blue')
+for x, y in zip(c_values, ep_star_heston):
+    ax.annotate(f'{y:.2f}', (x, y), textcoords="offset points", xytext=(0, -14), ha='center', fontsize=8, color='red')
 ax.legend()
 ax.grid(True, which='both', alpha=0.3)
 
 plt.tight_layout()
 plt.savefig('figures/sensitivity_analysis/scaling_laws_gbm_vs_heston.png', dpi=150, bbox_inches='tight')
+plt.savefig('figures/sensitivity_analysis/scaling_laws_gbm_vs_heston.pdf', bbox_inches='tight')
 plt.show()

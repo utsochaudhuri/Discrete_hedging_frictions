@@ -1,0 +1,37 @@
+import numpy as np
+import matplotlib.pyplot as plt
+
+# Graph 1 - Soft Penalty Function
+h = np.linspace(-0.5, 1.5, 500)
+penalty = 0.1 * (np.maximum(h - 1, 0)**2 + np.maximum(-h, 0)**2)
+
+fig, ax = plt.subplots(figsize=(8, 5))
+ax.plot(h, penalty, color='blue', linewidth=2)
+ax.axvline(x=0, color='green', linestyle='--', alpha=0.5)
+ax.axvline(x=1, color='green', linestyle='--', alpha=0.5)
+ax.set_xlabel('Hedge Ratio $h_i$', fontsize=12)
+ax.set_ylabel('Penalty', fontsize=12)
+ax.set_title('Soft Penalty Function ($\\lambda = 0.1$)')
+ax.text(0.5, -0.001, 'No penalty', ha='center', fontsize=9, color='green')
+plt.savefig('figures/soft_penalty.pdf', bbox_inches='tight')
+plt.savefig('figures/soft_penalty.png', dpi=300, bbox_inches='tight')
+plt.show()
+
+
+# Graph 2 - Training Loss Convergence
+epochs = list(range(0, 200, 10))
+losses = [1090.2644, 120.4759, 107.2564, 105.7280, 105.5055, 104.9606,
+          104.6694, 104.2187, 104.1435, 104.1324, 103.4048, 103.8682,
+          103.4725, 103.5057, 103.6335, 103.5477, 103.9595, 103.6091,
+          103.3907, 103.3331]
+
+fig, ax = plt.subplots(figsize=(8, 5))
+ax.plot(epochs[1:], losses[1:], color='blue', linewidth=2, marker='o', markersize=4)
+ax.axvline(x=100, color='red', linestyle='--', alpha=0.5, label='LR halved')
+ax.set_xlabel('Epoch', fontsize=12)
+ax.set_ylabel('Loss $\\mathcal{L}$', fontsize=12)
+ax.set_title('Training Loss Convergence (GBM, $n=10$)')
+ax.legend()
+plt.savefig('figures/training_loss_curve.pdf', bbox_inches='tight')
+plt.savefig('figures/training_loss_curve.png', dpi=300, bbox_inches='tight')
+plt.show()

@@ -149,4 +149,6 @@ if __name__ == "__main__":
         plt.annotate(f'{txt:.2f}', (n_vals[i], eshe_delta[i]), textcoords="offset points", xytext=(0,-15), ha='center', color='red')
     plt.legend()
     plt.grid()
+    plt.savefig('figures/quadratic_vs_delta.png', dpi=150, bbox_inches='tight')
+    plt.savefig('figures/quadratic_vs_delta.pdf', bbox_inches='tight')
     plt.show()

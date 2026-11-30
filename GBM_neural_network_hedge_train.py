@@ -111,7 +111,7 @@ if __name__ == "__main__":
     r = 0.05 # risk-free rate for Black-Scholes
     K = 100 # strike price of call option for Black-Scholes
     c = 0.001 # transaction cost
-    n_values = [1, 2, 4, 5, 10, 21, 63, 126, 256] # Number of times the portfolio is hedged
+    n_values = [10] # Number of times the portfolio is hedged
     results = []
 
     price_walks_tensor = torch.tensor(simul_price_path(), dtype=torch.float32)

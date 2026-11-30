@@ -112,7 +112,6 @@ def neural_hedge_window(prices, start, S0, K, n, network):
 
 if __name__ == "__main__":
     results = {n: {'delta': [], 'neural': []} for n in n_values}
-
     for n in n_values:
         network = HedgeNetwork()
         network.load_state_dict(torch.load(f'models/AAPL/deep_hedge_heston_n{n}.pt'))
